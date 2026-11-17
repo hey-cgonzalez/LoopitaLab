@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { awaitHydrationOnNavigation, waitForHydration } from "../support/hidratacion.ts";
 
 /*
  * Ayudas de las E2E con sesión (T2 de la fase 3). Corren SOLO contra la Supabase local de la CLI (Docker):
@@ -80,6 +81,7 @@ export const test = base.extend<{ sessionGate: void; allowConsole: RegExp[]; pag
   watch: [
     async ({ pageProblems, page }, use) => {
       const watch = (p: Page) => {
+        awaitHydrationOnNavigation(p);
         p.on("console", (m) => {
           if (m.type() === "error") pageProblems.push(`console.error: ${m.text()} (${m.location().url})`);
         });
@@ -115,8 +117,14 @@ const UUID = /\/disenos\/([0-9a-f-]{36})$/;
  * Crea un diseño desde la plantilla "Banda en tubo" (8 × 8, rombos rojos sobre crudo), espera al estudio, le pone
  * `title` (único por prueba) y espera a que se guarde. Devuelve el id.
  */
-export async function createFromTemplate(page: Page, title: string, template = "Banda en tubo"): Promise<string> {
+/** Abre "Nuevo diseño" y espera a que esté hidratada (un clic antes enviaría el formulario de forma nativa). */
+export async function openNewDesign(page: Page): Promise<void> {
   await page.goto("/disenos/nuevo");
+  await waitForHydration(page.getByRole("main").getByRole("button").first());
+}
+
+export async function createFromTemplate(page: Page, title: string, template = "Banda en tubo"): Promise<string> {
+  await openNewDesign(page);
   await page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: template, exact: true }) }).getByRole("button", { name: "Usar esta plantilla" }).click();
   await page.waitForURL(UUID, { timeout: 20_000 });
   const id = UUID.exec(new URL(page.url()).pathname)?.[1] ?? "";
@@ -130,6 +138,7 @@ export async function createFromTemplate(page: Page, title: string, template = "
 /** Espera a que el editor del estudio esté dibujado. */
 export async function waitForStudio(page: Page): Promise<void> {
   await expect(page.getByTestId("chart-canvas")).toBeVisible({ timeout: 20_000 });
+  await waitForHydration(page.getByTestId("chart-canvas"));
   await page.waitForFunction(() => Number((document.querySelector("[data-testid=chart-canvas]") as HTMLElement | null)?.dataset.cellPx) > 0);
 }
 

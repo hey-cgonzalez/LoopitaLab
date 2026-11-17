@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { caretToEnd, partText } from "../support/amigurumi.ts";
-import { expect, expectSaved, stateFile, test } from "./support.ts";
+import { expect, expectSaved, openNewDesign, stateFile, test } from "./support.ts";
 
 /*
  * Posicionado y armado con sesión y WebGL (T16 de la fase 4; decisión 3; CA4-V3, CA4-V4). Cuenta: eva.
@@ -58,7 +58,7 @@ type StoredPlacement = { target: { part: string; copy: number }; at: { type: str
 type StoredDoc = { parts: Array<{ id: string; rounds: unknown[] }>; layout?: { placements: StoredPlacement[] } };
 
 async function createAmigurumi(page: Page, title: string): Promise<string> {
-  await page.goto("/disenos/nuevo");
+  await openNewDesign(page);
   await page.getByRole("radio", { name: /Amigurumi/ }).check();
   await page.getByLabel("Nombre del diseño", { exact: true }).fill(title);
   await page.getByRole("button", { name: "Crear amigurumi" }).click();

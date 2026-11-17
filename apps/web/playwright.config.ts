@@ -119,7 +119,19 @@ const WEBGL_SPEC = /(webgl|latencia-visor)\.spec\.ts/;
  */
 export const webglLaunch = { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] };
 
-const build = process.env.E2E_SKIP_BUILD === "1" ? "" : "pnpm exec next build && ";
+/*
+ * Servidor de pruebas. Por defecto `next build` + `next start`. Con `E2E_SERVER=vinext`, el build de vinext para
+ * Cloudflare (`build:vinext`) servido por workerd (`vite preview`), para la prueba de viabilidad de Workers (plan de
+ * despliegue, P1a). Las variables de SERVER_ENV son las mismas: las `NEXT_PUBLIC_*` y `LOOPITA_DEV_PAGES` se fijan al
+ * construir (cloudflare.config.ts) y `SUPABASE_SECRET_KEY` llega al Worker local desde el entorno del proceso, por
+ * encima de `.env.local`. El build de vinext no usa `LOOPITA_NEXT_DIST_DIR`: escribe en `.cloudflare/` y `dist/`,
+ * así que las corridas con y sin sesión no se hacen a la vez.
+ */
+const VINEXT = process.env.E2E_SERVER === "vinext";
+const skipBuild = process.env.E2E_SKIP_BUILD === "1";
+const serverCommand = VINEXT
+  ? `${skipBuild ? "" : "pnpm build:vinext && "}pnpm exec vite preview --host ${HOST} --port ${PORT} --strictPort`
+  : `${skipBuild ? "" : "pnpm exec next build && "}pnpm exec next start -H ${HOST} -p ${PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -153,7 +165,7 @@ export default defineConfig({
     { name: "sesion", testMatch: /sesion[\\/].*\.spec\.ts/, dependencies: ["sesion-preparar"], use: desktop },
   ],
   webServer: {
-    command: `${build}pnpm exec next start -H ${HOST} -p ${PORT}`,
+    command: serverCommand,
     url: `${BASE_URL}/dev/estudio`,
     env: SERVER_ENV,
     // Con sesión, nunca se reutiliza un servidor ajeno: podría estar apuntando a otro proyecto de Supabase.

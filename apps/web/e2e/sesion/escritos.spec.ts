@@ -1,4 +1,4 @@
-import { expect, stateFile, test } from "./support.ts";
+import { expect, openNewDesign, stateFile, test } from "./support.ts";
 
 // T13: diseños escritos (amigurumi) con sesión. Crear desde /disenos/nuevo, borrador con una vuelta que no cuadra,
 // recarga y "Tejer" fuera (decisión 8 de la fase 4; CA4-M4 y CA4-V7). Cuenta: ana.
@@ -9,7 +9,7 @@ const unique = (base: string) => `${base} ${Date.now().toString(36)}`;
 test.describe("Diseños escritos con sesión", () => {
   test("crear un amigurumi, dejarlo como borrador con una vuelta que no cuadra, recargar y ver que no se puede tejer", async ({ page, admin }) => {
     const title = unique("Osito");
-    await page.goto("/disenos/nuevo");
+    await openNewDesign(page);
     await page.getByRole("radio", { name: /Amigurumi/ }).check();
     await page.getByLabel("Nombre del diseño", { exact: true }).fill(title);
     await page.getByRole("button", { name: "Crear amigurumi" }).click();

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { WrittenPattern } from "@loopitalab/pattern-core";
 import { caretToEnd, caretToLineEnd, lineMarker, partText, textLines, viewerMeasures } from "./support/amigurumi.ts";
-import { expect, test } from "./support/estudio.ts";
+import { expect, test, waitForHydration } from "./support/estudio.ts";
 
 /*
  * Estudio amigurumi sin sesión (T14 de la fase 4), sobre `/dev/amigurumi` (sin Supabase ni guardado):
@@ -21,6 +21,7 @@ async function open(page: Page, query = "") {
   await page.goto(`/dev/amigurumi${query}`);
   await expect(partText(page)).toBeVisible();
   await expect(page.getByTestId("visor-3d")).toBeVisible();
+  await waitForHydration(partText(page));
 }
 
 test.describe("Estudio amigurumi (sin sesión)", () => {
@@ -315,6 +316,7 @@ test.describe("Estudio amigurumi en 390 px", () => {
     const tabs = page.getByRole("tablist", { name: "Zonas del estudio" });
     await expect(tabs).toBeVisible();
     await expect(partText(page)).toBeVisible();
+    await waitForHydration(tabs);
     for (const [name, testId] of [
       ["Partes", "parts-panel"],
       ["3D", "limits-meter"],

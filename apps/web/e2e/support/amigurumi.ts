@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { waitForHydration } from "./hidratacion.ts";
 
 /*
  * Ayudas de las E2E del estudio amigurumi (T14 de la fase 4), con y sin sesión.
@@ -8,6 +9,7 @@ export const partText = (page: Page): Locator => page.getByTestId("part-text");
 
 /** Lleva el cursor al final del texto de la parte (sin depender de los atajos de cada sistema). */
 export async function caretToEnd(page: Page): Promise<void> {
+  await waitForHydration(partText(page));
   await partText(page).evaluate((el: HTMLTextAreaElement) => {
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
@@ -16,6 +18,7 @@ export async function caretToEnd(page: Page): Promise<void> {
 
 /** Lleva el cursor al final de la línea `line` (desde 1). */
 export async function caretToLineEnd(page: Page, line: number): Promise<void> {
+  await waitForHydration(partText(page));
   await partText(page).evaluate((el: HTMLTextAreaElement, n: number) => {
     el.focus();
     const lines = el.value.split("\n");
