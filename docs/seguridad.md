@@ -189,7 +189,7 @@ Revisión de `revisor-seguridad`. Sin hallazgos críticos ni altos; `pnpm audit`
 |---|---|---|
 | T17-M1 (medio) | Corregido (migración `20261113145129_tope_part_id_y_detalle_cuotas.sql`, aplicada en el proyecto real el 2026-11-13) | `project_progress.part_id` no tenía tope y PostgREST permitía escribirlo |
 | T17-M2 (medio) | Incorporado al plan de despliegue | El plan no verifica que vinext conserve las protecciones de Next: Origin de las Server Actions, rutas protegidas, clave secreta fuera del bundle, cabeceras en 200, 404, redirección y estáticos, y `Cache-Control: private, no-store` |
-| T17-M3 (medio) | Incorporado al plan de despliegue | `*.workers.dev` es un segundo origen fuera de las reglas de la zona; la prueba de viabilidad no debe usar el proyecto real |
+| T17-M3 (medio) | Corregido en el repo (P1b, 2026-11-17); se confirma en el primer despliegue | `*.workers.dev` es un segundo origen fuera de las reglas de la zona; la prueba de viabilidad no debe usar el proyecto real. P1a usó Supabase local; `cloudflare.config.ts` fija `workersDev: false` y `previewUrls: false` en los dos modos, y `deploy:prod` falla si la configuración generada no los trae |
 | T17-M4 (medio) | Incorporado al plan de despliegue | La regla gratuita de límite de peticiones debe ir sobre `POST` al host por IP: las Server Actions no tienen ruta propia y el ingreso va directo a Supabase. Revisar además los límites de Auth de Supabase |
 | T17-B1 (bajo) | Corregido en el repo | Depurar la cola del avance al entrar otra cuenta o al borrar el proyecto |
 | T17-B2 (bajo) | Corregido en el repo | Descartar las entradas locales rechazadas por el servidor y acotar la cola |
@@ -197,7 +197,7 @@ Revisión de `revisor-seguridad`. Sin hallazgos críticos ni altos; `pnpm audit`
 | T17-B4 (bajo) | Requisito de la fase 7 | Las versiones fijadas conservan las notas privadas. Si en la fase 7 se abren a terceros, hay que leerlas por una función que las quite |
 | T17-B5 (bajo) | Corregido (migración `20261113145129_tope_part_id_y_detalle_cuotas.sql`, aplicada en el proyecto real el 2026-11-13) | Los topes 54000 se distinguen por un `detail` estable |
 | T17-B6 (bajo) | Parcial: `.env.example` y plan corregidos; `/privacidad` pendiente de la revisión legal | `.env.example`, plan y `/privacidad` desalineados: faltan Cloudflare y Resend como encargados y el avance local |
-| T17-B7 (bajo) | Incorporado al plan de despliegue | `LOOPITA_ENV=production` y `NODE_ENV=production` también en el entorno de build y despliegue, y una E2E que afirme 404 en `/dev/*` sobre workerd |
+| T17-B7 (bajo) | Corregido en el repo (P1b, 2026-11-17); la comprobación en el dominio queda para el primer despliegue | `LOOPITA_ENV=production` y `NODE_ENV=production` también en el entorno de build y despliegue, y una E2E que afirme 404 en `/dev/*` sobre workerd. `scripts/deploy-prod.ts` define todas las variables del build (y `cloudflare.config.ts` falla si no coinciden con `cloudflare/production.ts`). En lugar de una E2E, `scripts/verificar-produccion.sh` afirma 404 en las siete rutas `/dev` y en `/api/subidas`; se corrió contra el build de producción en workerd local (18 de 18) y se corre contra el dominio tras cada despliegue |
 
 **Falta antes de la beta**
 

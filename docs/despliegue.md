@@ -4,6 +4,8 @@ Fecha: 2026-11-17. Plan: `docs/despliegue-publico.md` (decisión D1, fase P1a). 
 
 ## Resultado de la puerta
 
+> **Decisión posterior (2026-11-17):** la usuaria eligió Workers Paid (USD 5 al mes) con límite de gasto. La fase P1b está preparada en el repositorio: ver `docs/despliegue-publico.md`, D1 y P1b. `apps/web/cloudflare.config.ts` ya no describe el Worker `loopitalab-prueba` de esta prueba; ahora tiene dos modos, `loopitalab` (producción) y `loopitalab-local` (E2E sobre workerd).
+
 **No pasa.** La puerta de seguridad (T17-M2) pasa entera, pero el criterio de CPU (**p99 < 10 ms por petición**, límite duro de Workers Free) falla en todas las rutas pesadas y también en páginas livianas. No se avanza a P1b con Workers Free y vinext tal como está la aplicación. Ver [Propuesta](#propuesta).
 
 | Comprobación | Resultado |
@@ -40,7 +42,7 @@ Todas son dependencias de build. Ninguna cambia `next dev`, `next build` ni la C
   - `NODE_ENV=production`, `LOOPITA_ENV` y `LOOPITA_DEV_PAGES`, que se fijan al construir.
   - `LOOPITA_UPLOADS_ENABLED` no se declara.
 - `apps/web/src/lib/security-headers.ts`: las cabeceras de seguridad, ahora en un solo lugar. Las usan `next.config.ts` y el `_headers` de vinext.
-- Scripts `dev:vinext`, `build:vinext`, `start:vinext` y `deploy:vinext` en `apps/web/package.json`.
+- Scripts `dev:vinext`, `build:vinext` y `start:vinext` en `apps/web/package.json`. En P1b, `deploy:vinext` se reemplazó por `deploy:prod` y `deploy:prod:dry-run`: `vinext-cloudflare deploy` construía con lo que hubiera en `.env.local`.
 - `.gitignore`: `/dist/`, `.vinext/` y `.cloudflare/`.
 - `playwright.config.ts`: con `E2E_SERVER=vinext`, las mismas E2E corren contra `build:vinext` + `vite preview` (workerd). Sin la variable, todo sigue como antes.
 
