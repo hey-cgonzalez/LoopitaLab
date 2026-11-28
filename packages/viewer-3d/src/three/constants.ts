@@ -82,6 +82,13 @@ export const PROGRAM_CACHE_KEYS = Object.freeze({ relief: "loopita-fiber-relief"
 
 /** Intensidad del entorno (`scene.environmentIntensity`) con `RoomEnvironment` filtrado por `PMREMGenerator`. Valor inicial, calibrar en R4. */
 export const ENVIRONMENT_INTENSITY = 0.55;
+/**
+ * Lado de cada cara del cubo con que `PMREMGenerator.fromScene` dibuja el `RoomEnvironment` (three usa 256). Con la
+ * rugosidad alta de la lana el entorno se ve muy desenfocado, así que 64 alcanza, y generarlo cuesta 16 veces menos:
+ * con WebGL por software (la CI), 256 dejaba unos 2 s de trabajo de GPU que caían sobre una de las primeras
+ * ediciones. Valor inicial, calibrar en R4.
+ */
+export const ENVIRONMENT_SIZE = 64;
 /** Desenfoque (sigma, en radianes) con que `PMREMGenerator.fromScene` filtra el `RoomEnvironment`. Valor inicial, calibrar en R4. */
 export const ENVIRONMENT_BLUR_SIGMA = 0.04;
 

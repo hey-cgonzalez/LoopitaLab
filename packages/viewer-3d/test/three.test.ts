@@ -383,6 +383,24 @@ describe("escena e iluminación (R1)", () => {
     assert.equal(st.contactShadow, false, "sin piezas no hay sombra visible");
   });
 
+  it("espera a la GPU del entorno una vez, en el primer setScene con piezas: no al montar ni en siluetas (R1-13)", () => {
+    const { f, r } = mount();
+    const waits = () => f.calls.filter((c) => c.name === "readPixels").length;
+    assert.equal(waits(), 0, "al montar no se bloquea");
+    const s = sceneOf([headText]);
+    r.setScene({ instances: s.instances, stitchCount: SCENE_HARD_STITCH_CAP + 1 }, looks);
+    r.setScene({ instances: [] }, looks);
+    assert.equal(waits(), 0, "en siluetas y sin piezas tampoco");
+    r.setScene(s, looks);
+    assert.equal(waits(), 1);
+    const i = f.calls.findIndex((c) => c.name === "readPixels");
+    assert.equal(f.calls[i]!.renderTarget, null);
+    assert.ok(contactRenders(f.calls.slice(i)).length > 0, "la espera va antes del horneado");
+    r.setScene(sceneOf([roundPieceText("Cabeza", 6, 7, 4)]), looks);
+    r.setLooks(looks);
+    assert.equal(waits(), 1, "una sola vez");
+  });
+
   it("luces fijas en el mundo (no siguen a la cámara) con relleno del lado opuesto", () => {
     const { scene, camera, r } = mount();
     r.setScene(sceneOf([headText]), looks);

@@ -11,6 +11,7 @@ import type { Lod, PartMesh, SceneInstance, SceneUpdate, SurfaceLook } from "../
 import {
   ENVIRONMENT_BLUR_SIGMA,
   ENVIRONMENT_INTENSITY,
+  ENVIRONMENT_SIZE,
   FILL_LIGHT_DIRECTION,
   FILL_LIGHT_INTENSITY,
   KEY_LIGHT_DIRECTION,
@@ -148,12 +149,27 @@ const SCENERY_NAME = "loopita-escena";
 
 const unit = (v: readonly [number, number, number]) => new THREE.Vector3(...v).normalize();
 
+/**
+ * Espera a que la GPU termine lo encolado (lectura de un píxel). Con WebGL por software (la CI), el PMREM del entorno
+ * (sobre todo compilar sus sombreadores) deja del orden de 1 s de trabajo que la GPU hace recién al presentar un
+ * frame: sin esperar, lo pagaba una de las primeras ediciones (enmienda R1-13). Con GPU real cuesta milisegundos.
+ */
+function waitForGpu(gl: THREE.WebGLRenderer): void {
+  const ctx = gl.getContext?.();
+  if (!ctx || typeof ctx.readPixels !== "function") return;
+  try {
+    ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, new Uint8Array(4));
+  } catch {
+    // sin lectura posible (contexto perdido): no se espera
+  }
+}
+
 /** `RoomEnvironment` filtrado por `PMREMGenerator` (sin red ni archivos). Libera la sala y el generador. */
 function createEnvironment(gl: THREE.WebGLRenderer): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(gl);
   const room = new RoomEnvironment();
   try {
-    const texture = pmrem.fromScene(room, ENVIRONMENT_BLUR_SIGMA).texture;
+    const texture = pmrem.fromScene(room, ENVIRONMENT_BLUR_SIGMA, 0.1, 100, { size: ENVIRONMENT_SIZE }).texture;
     texture.name = "loopita-entorno";
     return texture;
   } finally {
@@ -250,6 +266,8 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
   let appliedPixelRatio: number | null | undefined;
   let highlight: HighlightTarget | null = null;
   let disposed = false;
+  /** El trabajo de GPU del entorno ya terminó (se espera una vez, en el primer `setScene` que dibuja piezas). */
+  let environmentSettled = false;
   let lastContactShadowMs = 0;
   const counters = { setSceneCalls: 0, setLooksCalls: 0, previewCalls: 0, partsUploaded: 0, partsRecolored: 0, partsKept: 0, attributesMarked: 0, bytesMarked: 0, lookEntriesChanged: 0, capacityGrowths: 0, contactShadowBakes: 0 };
 
@@ -386,7 +404,11 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     environment.dispose();
     environment = createEnvironment(gl);
     scene.environment = environment;
-    if (parts.size > 0) refreshScenery();
+    environmentSettled = parts.size > 0;
+    if (parts.size > 0) {
+      waitForGpu(gl);
+      refreshScenery();
+    }
     invalidate();
   };
   gl.domElement?.addEventListener?.("webglcontextrestored", onContextRestored);
@@ -411,6 +433,12 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         applyPixelRatio(policy.maxPixelRatio);
         invalidate();
         return policy;
+      }
+      // Antes de la primera escena con piezas (en la carga), se espera a que la GPU termine el entorno: así ese
+      // costo nunca cae sobre una edición. En `silhouettes` no se espera: no se dibuja nada (CA4-P9).
+      if (!environmentSettled && instances.length > 0) {
+        environmentSettled = true;
+        waitForGpu(gl);
       }
       const updates = new Map<string, SceneUpdate>();
       for (const u of input.updates ?? []) updates.set(u.partId, u);
