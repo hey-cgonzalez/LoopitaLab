@@ -8,6 +8,7 @@ import { roundLabel, sourceIndexByNumber } from "@/lib/amigurumi/rounds.ts";
 import type { WrittenStore } from "@/lib/amigurumi/store.ts";
 import type { PartText, TextBuffers } from "@/lib/amigurumi/text-buffers.ts";
 import { AMIGURUMI_TEXTS } from "@/lib/amigurumi/texts.ts";
+import { insertIntoText, type Insertion } from "@/lib/amigurumi/syntax-help.ts";
 import { activeViewerPerf } from "@/lib/amigurumi/viewer-perf.ts";
 
 const T = AMIGURUMI_TEXTS.editor;
@@ -28,6 +29,15 @@ export interface LineRequest {
   nonce: number;
 }
 
+/** Pedido de insertar un trozo o una línea en el cursor (botón «Insertar» de la ayuda de sintaxis). */
+export interface InsertRequest {
+  partId: string;
+  ins: Insertion;
+  nonce: number;
+  /** Devolver el foco al texto (no en pantallas angostas, donde abriría el teclado bajo la ayuda). */
+  focus: boolean;
+}
+
 interface Props {
   store: WrittenStore;
   buffers: TextBuffers;
@@ -39,6 +49,8 @@ interface Props {
   onCaretRound(sourceIndex: number | null): void;
   /** Pedido de llevar el cursor a una línea (al tocar un punto del 3D). */
   lineRequest: LineRequest | null;
+  /** Pedido de insertar texto en el cursor (ayuda de sintaxis). */
+  insertRequest?: InsertRequest | null;
   /** Piezas que quedaron sin ubicar al bajar la cantidad desde el texto. */
   onUnplaced(labels: string[]): void;
 }
@@ -63,13 +75,15 @@ const offsetOfLine = (text: string, line: number) => {
  * van con su línea y columna, y los del validador junto a su vuelta (`formatPartLines`). Al salir de una línea bien
  * leída la reescribe en forma canónica, nunca la línea del cursor (CA4-E7). Nada de esto espera al 3D.
  */
-export function PartTextEditor({ store, buffers, part, review, limits, onCaretRound, lineRequest, onUnplaced }: Props) {
+export function PartTextEditor({ store, buffers, part, review, limits, onCaretRound, lineRequest, insertRequest = null, onUnplaced }: Props) {
   const uid = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const lastLine = useRef<number | null>(null);
   const pendingSel = useRef<number | null>(null);
   const composing = useRef(false);
+  /** La usuaria ya puso el cursor en el cuadro: sin esto, «Insertar» escribe al final del texto. */
+  const caretSet = useRef(false);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [caretLine, setCaretLine] = useState<number | null>(null);
   const [spoken, setSpoken] = useState("");
@@ -121,6 +135,23 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
     goToLine(lineRequest.line);
   }, [lineRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Insertar desde la ayuda: pasa por `onChange`, igual que escribir (un paso del deshacer, el almacén al día).
+  useEffect(() => {
+    if (!insertRequest || insertRequest.partId !== part.id) return;
+    const el = ref.current;
+    if (!el) return;
+    const start = caretSet.current ? el.selectionStart : el.value.length;
+    const end = caretSet.current ? el.selectionEnd : start;
+    const r = insertIntoText(el.value, start, end, insertRequest.ins);
+    onChange(r.text);
+    if (insertRequest.focus) el.focus();
+    requestAnimationFrame(() => {
+      el.setSelectionRange(r.caret, r.caret);
+      caretSet.current = true;
+      if (document.activeElement === el) onCaret();
+    });
+  }, [insertRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function goToLine(line: number) {
     const el = ref.current;
     if (!el) return;
@@ -141,6 +172,7 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
   function onCaret() {
     const el = ref.current;
     if (!el || composing.current) return;
+    caretSet.current = true;
     const line = lineOf(el.value, el.selectionStart);
     const prev = lastLine.current;
     if (prev !== null && prev !== line) leave(prev, el.selectionStart, line);

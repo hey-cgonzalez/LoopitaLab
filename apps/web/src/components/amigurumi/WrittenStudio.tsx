@@ -30,9 +30,10 @@ import { BlockEditor } from "./BlockEditor.tsx";
 import { AmigurumiViewerLoader } from "./AmigurumiViewerLoader.tsx";
 import { LimitDialog, LimitsMeter } from "./LimitsMeter.tsx";
 import { PartsPanel, unplacedLabels } from "./PartsPanel.tsx";
-import { PartTextEditor, type LineRequest } from "./PartTextEditor.tsx";
+import { PartTextEditor, type InsertRequest, type LineRequest } from "./PartTextEditor.tsx";
 import { PositionPanel, roundWord } from "./PositionPanel.tsx";
 import { Shortcuts } from "./Shortcuts.tsx";
+import { SYNTAX_HELP_ID, SyntaxHelp, SyntaxHelpButton, useSyntaxHelp } from "./SyntaxHelp.tsx";
 import { UnreadTextDialog } from "./UnreadTextDialog.tsx";
 import { WrittenGauge } from "./WrittenGauge.tsx";
 import { installViewerPerfProbe } from "./viewer-perf-probe.ts";
@@ -146,6 +147,8 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
    */
   const setAnnounce = useCallback((message: string) => setAnnouncement((prev) => (prev === message ? message + String.fromCharCode(0x200b) : message)), []);
   const [lineRequest, setLineRequest] = useState<LineRequest | null>(null);
+  const [insertRequest, setInsertRequest] = useState<InsertRequest | null>(null);
+  const help = useSyntaxHelp();
   const [textNotice, setTextNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ usages: LimitUsage[]; run: () => void } | null>(null);
   /** Límites aceptados con "Seguir igual" en esta sesión: estado del estudio, nunca del documento. */
@@ -584,6 +587,7 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
                 {selected.name}
               </h2>
               <div className="flex flex-wrap gap-2">
+                <SyntaxHelpButton open={help.open} onClick={help.toggle} controls={SYNTAX_HELP_ID} />
                 <button type="button" className={BTN} onClick={() => store.undo()} disabled={!state.canUndo} data-testid="undo">
                   {T.editor.deshacer}
                 </button>
@@ -630,6 +634,7 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
                   limits={limits}
                   onCaretRound={onCaretRound}
                   lineRequest={lineRequest}
+                  insertRequest={insertRequest}
                   onUnplaced={(labels) => setTextNotice(T.partes.sinUbicar(labels.join(", ")))}
                 />
               </div>
@@ -764,6 +769,16 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
       <div role="status" aria-live="polite" className="sr-only" data-testid="studio-announcement">
         {announcement}
       </div>
+
+      {help.open ? (
+        <SyntaxHelp
+          dialect={dialect}
+          canInsert={editMode === "text"}
+          focusSearch={help.focusSearch}
+          onClose={help.close}
+          onInsert={(ins) => setInsertRequest({ partId: selected.id, ins, nonce: Date.now(), focus: !compact })}
+        />
+      ) : null}
 
       <UnreadTextDialog
         open={unreadPrompt !== null}
