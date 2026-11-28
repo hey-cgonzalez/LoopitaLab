@@ -164,14 +164,17 @@ function waitForGpu(gl: THREE.WebGLRenderer): void {
   }
 }
 
-/** `RoomEnvironment` filtrado por `PMREMGenerator` (sin red ni archivos). Libera la sala y el generador. */
-function createEnvironment(gl: THREE.WebGLRenderer): THREE.Texture {
+/**
+ * `RoomEnvironment` filtrado por `PMREMGenerator` (sin red ni archivos). Libera la sala y el generador. Devuelve el
+ * destino completo: liberar solo su textura deja vivo el framebuffer (hay que llamar `dispose()` del destino).
+ */
+function createEnvironment(gl: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(gl);
   const room = new RoomEnvironment();
   try {
-    const texture = pmrem.fromScene(room, ENVIRONMENT_BLUR_SIGMA, 0.1, 100, { size: ENVIRONMENT_SIZE }).texture;
-    texture.name = "loopita-entorno";
-    return texture;
+    const target = pmrem.fromScene(room, ENVIRONMENT_BLUR_SIGMA, 0.1, 100, { size: ENVIRONMENT_SIZE });
+    target.texture.name = "loopita-entorno";
+    return target;
   } finally {
     room.dispose();
     pmrem.dispose();
@@ -252,7 +255,8 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
   scene.background = new THREE.Color(opts.background ?? "#F3EFE9");
   const previousEnvironment = scene.environment;
   const previousEnvironmentIntensity = scene.environmentIntensity;
-  let environment = createEnvironment(gl);
+  let environmentTarget = createEnvironment(gl);
+  let environment = environmentTarget.texture;
   scene.environment = environment;
   scene.environmentIntensity = ENVIRONMENT_INTENSITY;
 
@@ -401,8 +405,9 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
   // Se rehacen una vez (no es una edición).
   const onContextRestored = () => {
     if (disposed) return;
-    environment.dispose();
-    environment = createEnvironment(gl);
+    environmentTarget.dispose(); // destino y textura
+    environmentTarget = createEnvironment(gl);
+    environment = environmentTarget.texture;
     scene.environment = environment;
     environmentSettled = parts.size > 0;
     if (parts.size > 0) {
@@ -673,7 +678,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       scene.background = previousBackground;
       scene.environment = previousEnvironment;
       scene.environmentIntensity = previousEnvironmentIntensity;
-      environment.dispose();
+      environmentTarget.dispose(); // destino y textura (liberar solo la textura dejaba vivo el framebuffer)
       contact.dispose();
       for (const m of [fiber.relief, fiber.smooth, highlighted.relief, highlighted.smooth, base?.relief, base?.smooth]) m?.dispose();
       normalMap.dispose();

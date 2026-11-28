@@ -524,7 +524,7 @@ describe("escena e iluminación (R1)", () => {
     assert.notEqual(env, previous);
     const plane = byName(scene, "loopita-contact-shadow") as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
     const freed: string[] = [];
-    env.addEventListener("dispose", () => freed.push("entorno"));
+    (env as unknown as { renderTarget: THREE.WebGLRenderTarget }).renderTarget.addEventListener("dispose", () => freed.push("entorno")); // el destino del PMREM, no solo su textura
     plane.material.addEventListener("dispose", () => freed.push("plano"));
     const original = THREE.WebGLRenderTarget.prototype.dispose;
     THREE.WebGLRenderTarget.prototype.dispose = function (this: THREE.WebGLRenderTarget) {
@@ -544,12 +544,42 @@ describe("escena e iluminación (R1)", () => {
     assert.equal(scene.children.length, 0);
   });
 
+  it("el destino del PMREM del entorno se libera en dispose y antes de rehacerlo al restaurar el contexto", () => {
+    const original = THREE.WebGLRenderTarget.prototype.dispose;
+    const freed: THREE.WebGLRenderTarget[] = [];
+    THREE.WebGLRenderTarget.prototype.dispose = function (this: THREE.WebGLRenderTarget) {
+      if (this.texture.name === "loopita-entorno") freed.push(this);
+      return original.call(this);
+    };
+    try {
+      const { f, scene, r } = mount();
+      r.setScene(sceneOf([headText]), looks);
+      const first = scene.environment!;
+      // El destino que contiene la textura del entorno (el de `fromScene`) escucha su propio evento `dispose`.
+      const events: string[] = [];
+      const targetOf = (t: THREE.Texture) => (t as unknown as { renderTarget: THREE.WebGLRenderTarget | null }).renderTarget;
+      const t1 = targetOf(first);
+      assert.ok(t1, "la textura del entorno pertenece a un WebGLRenderTarget");
+      t1.addEventListener("dispose", () => events.push("primero"));
+      f.canvas.dispatchEvent(new Event("webglcontextrestored"));
+      assert.deepEqual(events, ["primero"], "restaurar el contexto libera el destino anterior");
+      const t2 = targetOf(scene.environment!);
+      assert.ok(t2 && t2 !== t1);
+      t2.addEventListener("dispose", () => events.push("segundo"));
+      r.dispose();
+      assert.deepEqual(events, ["primero", "segundo"], "dispose libera el destino actual");
+      assert.deepEqual(freed, [t1, t2]);
+    } finally {
+      THREE.WebGLRenderTarget.prototype.dispose = original;
+    }
+  });
+
   it("contexto restaurado: rehace el entorno y la sombra una vez", () => {
     const { f, scene, r } = mount();
     r.setScene(sceneOf([headText]), looks);
     const env = scene.environment!;
     let freed = false;
-    env.addEventListener("dispose", () => (freed = true));
+    (env as unknown as { renderTarget: THREE.WebGLRenderTarget }).renderTarget.addEventListener("dispose", () => (freed = true));
     f.canvas.dispatchEvent(new Event("webglcontextrestored"));
     assert.ok(freed);
     assert.notEqual(scene.environment, env);
