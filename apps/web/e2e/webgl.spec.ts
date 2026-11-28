@@ -139,37 +139,63 @@ test("visor 3D: de espaldas la pieza no queda negra y la sombra de contacto est�
   expect(mf.mean).toBeGreaterThan(20);
   expect(mb.mean, "de espaldas, brillo medio de la pieza").toBeGreaterThan(mf.mean * 0.5);
 
-  const floor = await page.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const c = document.createElement("canvas");
-    c.width = img.width;
-    c.height = img.height;
-    const g = c.getContext("2d")!;
-    g.drawImage(img, 0, 0);
-    const { data } = g.getImageData(0, 0, c.width, c.height);
-    const at = (x: number, y: number) => {
-      const i = (Math.floor(y) * c.width + Math.floor(x)) * 4;
-      return [data[i]!, data[i + 1]!, data[i + 2]!];
-    };
-    const lum = ([r, gg, b]: number[]) => 0.2126 * r! + 0.7152 * gg! + 0.0722 * b!;
-    const bg = lum(at(20, 20)); // lejos del borde redondeado del contenedor
-    // Columna del centro: el píxel rojo más bajo es el borde de abajo de la pieza; justo debajo se ve el suelo.
-    const x = c.width / 2;
-    let bottom = -1;
-    for (let y = 0; y < c.height; y++) {
-      const [r, gg] = at(x, y);
-      if (r! - gg! > 40) bottom = y;
-    }
-    const below: number[] = [];
-    for (let y = bottom + 3; y < Math.min(c.height, bottom + 9); y++) below.push(lum(at(x, y)));
-    return { bg, bottom, below: below.reduce((s, v) => s + v, 0) / Math.max(1, below.length), corner: lum(at(c.width - 20, c.height - 20)) };
-  }, front.toString("base64"));
+  const floor = await floorMetrics(page, front);
   console.log(`[r1] suelo ${JSON.stringify(floor)}`);
   expect(floor.bottom, "la pieza se ve").toBeGreaterThan(0);
   expect(floor.below, "la sombra oscurece el suelo bajo la pieza").toBeLessThan(floor.bg - 15);
   expect(Math.abs(floor.corner - floor.bg), "las esquinas siguen siendo fondo").toBeLessThan(2);
+});
+
+/*
+ * QA de R1: al perder y recuperar el contexto, `three` vuelve a crear los destinos vacíos. El renderer rehace el
+ * entorno y hornea la sombra una vez (no es una edición): la pieza no queda sin entorno (más oscura) ni sin sombra.
+ * En siluetas no se hornea nada y la sombra se oculta.
+ */
+test("visor 3D: tras perder y recuperar el contexto vuelven el entorno y la sombra de contacto; en siluetas no se hornea (R1)", async ({ page }, info) => {
+  await openViewer(page);
+  await call(page, (a) => a.select("fixture-b"));
+  await call(page, (a, hex) => a.looksToPaint("algodon", hex), CALIBRATION_HEX);
+  const canvas = page.getByTestId("visor-3d-lienzo");
+  const before = await canvas.screenshot();
+  const s0 = await stats(page);
+  expect(s0.visor.contactShadow).toBe(true);
+
+  expect(await call(page, (a) => a.loseContext())).toBe(true);
+  await expect(canvas).toHaveAttribute("data-lost", "true");
+  await call(page, (a) => a.restoreContext());
+  await expect(canvas).toHaveAttribute("data-lost", "false");
+  await call(page, (a) => a.viewFrom(0)); // dibuja un frame con el contexto nuevo
+  const s1 = await stats(page);
+  expect(s1.visor.environment, "entorno puesto otra vez").toBe(true);
+  expect(s1.visor.contactShadow, "sombra visible otra vez").toBe(true);
+  expect(s1.visor.contactShadowBakes, "un solo horneado al restaurar").toBe(s0.visor.contactShadowBakes + 1);
+  expect(s1.controlador.buildScene, "restaurar no rearma la escena").toBe(s0.controlador.buildScene);
+  const after = await canvas.screenshot();
+  await info.attach("r1-antes-de-perder.png", { body: before, contentType: "image/png" });
+  await info.attach("r1-restaurado.png", { body: after, contentType: "image/png" });
+  const mb = await lookMetrics(page, before);
+  const ma = await lookMetrics(page, after);
+  console.log(`[r1-qa] antes ${JSON.stringify(mb)} restaurado ${JSON.stringify(ma)}`);
+  expect(Math.abs(ma.mean - mb.mean), "mismo brillo medio de la pieza (el entorno volvió)").toBeLessThan(3);
+  const fb = await floorMetrics(page, before);
+  const fa = await floorMetrics(page, after);
+  console.log(`[r1-qa] suelo antes ${JSON.stringify(fb)} restaurado ${JSON.stringify(fa)}`);
+  expect(fa.bottom).toBeGreaterThan(0);
+  expect(fa.below, "la sombra horneada otra vez oscurece el suelo").toBeLessThan(fa.bg - 15);
+  expect(Math.abs(fa.below - fb.below), "la misma sombra que antes").toBeLessThan(3);
+
+  // Siluetas: no se hornea ni se ve la sombra; al volver, se hornea una vez.
+  await call(page, (a) => a.select("tope"));
+  await expect(page.getByTestId("visor-3d-siluetas")).toBeVisible();
+  const s2 = await stats(page);
+  expect(s2.visor.mode).toBe("silhouettes");
+  expect(s2.visor.contactShadow).toBe(false);
+  expect(s2.visor.contactShadowBakes).toBe(s1.visor.contactShadowBakes);
+  await call(page, (a) => a.select("fixture-b"));
+  await expect(page.getByTestId("visor-3d-siluetas")).toHaveCount(0);
+  const s3 = await stats(page);
+  expect(s3.visor.contactShadow).toBe(true);
+  expect(s3.visor.contactShadowBakes).toBe(s2.visor.contactShadowBakes + 1);
 });
 
 test("visor 3D: degradación fuera de los límites y siluetas (secciones 6c y 8; CA4-V5)", async ({ page }) => {
@@ -241,6 +267,37 @@ test("visor 3D: capturas de los patrones de referencia y de las fibras (CA4-V2, 
  */
 const CALIBRATION_HEX = "#BA222C";
 const CALIBRATION_FIBERS = ["algodon", "acrilico", "lana-mohair", "seda", "algodon-lurex", "mohair"];
+
+/** Suelo bajo la pieza roja de calibración (R1): fondo, fila más baja de la pieza, brillo justo debajo y una esquina. */
+async function floorMetrics(page: import("@playwright/test").Page, png: Buffer) {
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const { data } = g.getImageData(0, 0, c.width, c.height);
+    const at = (x: number, y: number) => {
+      const i = (Math.floor(y) * c.width + Math.floor(x)) * 4;
+      return [data[i]!, data[i + 1]!, data[i + 2]!];
+    };
+    const lum = ([r, gg, b]: number[]) => 0.2126 * r! + 0.7152 * gg! + 0.0722 * b!;
+    const bg = lum(at(20, 20)); // lejos del borde redondeado del contenedor
+    // Columna del centro: el píxel rojo más bajo es el borde de abajo de la pieza; justo debajo se ve el suelo.
+    const x = c.width / 2;
+    let bottom = -1;
+    for (let y = 0; y < c.height; y++) {
+      const [r, gg] = at(x, y);
+      if (r! - gg! > 40) bottom = y;
+    }
+    const below: number[] = [];
+    for (let y = bottom + 3; y < Math.min(c.height, bottom + 9); y++) below.push(lum(at(x, y)));
+    return { bg, bottom, below: below.reduce((s, v) => s + v, 0) / Math.max(1, below.length), corner: lum(at(c.width - 20, c.height - 20)) };
+  }, png.toString("base64"));
+}
 
 /** Métricas de una captura de una lana roja sobre fondo claro: brillo medio, brillo p98 (destellos), borde y contraste local. */
 async function lookMetrics(page: import("@playwright/test").Page, png: Buffer) {
