@@ -186,8 +186,13 @@ const OTHER_DIALECT_HINTS: Record<ReadingMode, ReadonlyMap<string, string>> = {
     ["single crochet", "single crochet es US; en UK el punto bajo se llama dc."],
     ["hdc", "hdc es US; en UK el medio punto alto se llama htr."],
     ["sc2tog", "sc2tog es US; en UK la disminución de punto bajo se llama dc2tog."],
+    ["sl st", "sl st es US; en UK el punto deslizado se llama ss."],
+    ["slst", "slst es US; en UK el punto deslizado se llama ss."],
   ]),
   "es-us": new Map([
+    ["dc2tog", "dc2tog es UK (disminución de punto bajo; en US, sc2tog). Si el patrón está en terminología UK, elige UK al leerlo."],
+    ["ss", "ss es UK (punto deslizado; en US, sl st). Si el patrón está en terminología UK, elige UK al leerlo."],
+    ["miss", "miss es UK (saltar un punto; en US, sk). Si el patrón está en terminología UK, elige UK al leerlo."],
     ["htr", "htr es UK (medio punto alto; en US, hdc). Si el patrón está en terminología UK, elige UK al leerlo."],
     ["dtr", "dtr en UK es el punto alto doble (en US, tr). Si el patrón está en terminología UK, elige UK al leerlo."],
   ]),
