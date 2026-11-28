@@ -55,6 +55,8 @@ export interface Visor3dDevApi {
   setVariant(v: "fiber" | "base"): Promise<void>;
   setLod(l: "relief" | "smooth"): Promise<void>;
   orbit(ms: number): Promise<FrameStats>;
+  /** Gira la cámara `deg` grados alrededor del eje vertical del objetivo (180 = de espaldas) y dibuja (R1). */
+  viewFrom(deg: number): Promise<void>;
   renderCost(k: number): { p50: number; p95: number };
   /** CA4-V8: con aspectos neutros, el material extendido da los mismos píxeles que `MeshStandardMaterial`. */
   neutralVsBase(): { pixels: number; differing: number; maxDelta: number; lit: number };
@@ -204,6 +206,16 @@ export default function VisorDemo({ data }: { data: DemoData }) {
       setLod: async (l) => {
         await paint(() => h.renderer.setLod(l));
       },
+      viewFrom: (deg) =>
+        paint(() => {
+          const cam = h.camera;
+          const target = h.orbit.target.clone();
+          const r0 = cam.position.clone().sub(target);
+          const a = (deg * Math.PI) / 180;
+          cam.position.set(target.x + r0.x * Math.cos(a) + r0.z * Math.sin(a), target.y + r0.y, target.z - r0.x * Math.sin(a) + r0.z * Math.cos(a));
+          cam.lookAt(target);
+          h.orbit.update();
+        }).then(() => undefined),
       orbit: (ms) =>
         new Promise((resolve) => {
           const deltas: number[] = [];

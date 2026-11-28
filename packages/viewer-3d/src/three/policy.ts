@@ -4,7 +4,16 @@
  * malla para la selección y el resaltado. Se prueban con `node:test` sin WebGL.
  */
 import type { Lod, PartMesh } from "../types.ts";
-import { DEGRADED_PIXEL_RATIO, LOD_STITCH_BUDGET, RECOMMENDED_SCENE_STITCHES, RESERVE_GROWTH, SCENE_HARD_STITCH_CAP } from "./constants.ts";
+import {
+  CONTACT_SHADOW_FLOOR_OFFSET,
+  CONTACT_SHADOW_REACH,
+  CONTACT_SHADOW_SPREAD,
+  DEGRADED_PIXEL_RATIO,
+  LOD_STITCH_BUDGET,
+  RECOMMENDED_SCENE_STITCHES,
+  RESERVE_GROWTH,
+  SCENE_HARD_STITCH_CAP,
+} from "./constants.ts";
 
 /**
  * - `full`: dentro del límite recomendado; meta completa (p95 < 100 ms).
@@ -86,4 +95,32 @@ export function vertexRangeOfStitches(mesh: PartMesh, stitchFrom: number, stitch
     }
   }
   return from === Infinity ? { from: 0, to: 0 } : { from, to };
+}
+
+/**
+ * Dónde va la sombra de contacto (R1) para una caja de la escena en coordenadas del mundo (+y arriba): un plano
+ * cuadrado y horizontal, centrado bajo la huella de la pieza, un poco por debajo de su punto más bajo. `size` es el
+ * lado del plano (y del encuadre ortográfico de la cámara que mira hacia arriba); `reach`, hasta qué altura sobre el
+ * plano la pieza oscurece. `null` si la caja está vacía, no es finita o no tiene tamaño.
+ */
+export interface ContactShadowLayout {
+  center: [number, number, number];
+  size: number;
+  reach: number;
+}
+
+export function contactShadowLayout(min: readonly number[], max: readonly number[]): ContactShadowLayout | null {
+  const v = [...min.slice(0, 3), ...max.slice(0, 3)];
+  if (v.length !== 6 || !v.every(Number.isFinite)) return null;
+  const [x0, y0, z0, x1, y1, z1] = v as [number, number, number, number, number, number];
+  if (x1 < x0 || y1 < y0 || z1 < z0) return null;
+  const radius = 0.5 * Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+  if (!(radius > 0)) return null;
+  // Cuadrado: los texeles quedan iguales en x y z. Nunca menor que el radio de la escena (una pieza alta y angosta deja lugar al desenfoque).
+  const footprint = Math.max(x1 - x0, z1 - z0, radius);
+  return {
+    center: [(x0 + x1) / 2, y0 - CONTACT_SHADOW_FLOOR_OFFSET * radius, (z0 + z1) / 2],
+    size: footprint * CONTACT_SHADOW_SPREAD,
+    reach: CONTACT_SHADOW_REACH * radius,
+  };
 }

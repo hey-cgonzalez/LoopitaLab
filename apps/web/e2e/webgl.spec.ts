@@ -30,7 +30,12 @@ test("Chromium entrega un contexto WebGL y dibuja un triángulo", async ({ page 
  * sin WebGL2 y con el contexto perdido (CA4-V5) y la degradación de la sección 6c. Adjunta capturas (CA4-V2, CA4-V8).
  */
 type Api = Visor3dDevApi;
-type Stats = { visor: { programs: number; programNames: string[]; calls: number; triangles: number; attributesMarked: number; stitches: number; mode: string; lod: string }; controlador: { buildScene: number; partsBuilt: number; partsRecolored: number } };
+type Stats = {
+  visor: { programs: number; programNames: string[]; calls: number; triangles: number; attributesMarked: number; stitches: number; mode: string; lod: string; contactShadowBakes: number; contactShadow: boolean; environment: boolean; lastContactShadowMs: number };
+  controlador: { buildScene: number; partsBuilt: number; partsRecolored: number };
+};
+/** Programas de la escena (R1): la sombra de contacto (`SCENERY_PROGRAM_NAMES` de `viewer-3d/three`). */
+const SCENERY_PROGRAMS = ["loopita-contact-blur-h", "loopita-contact-blur-v", "loopita-contact-depth", "loopita-contact-plane"];
 
 async function openViewer(page: import("@playwright/test").Page, query = "") {
   await page.goto(`/dev/visor-3d${query}`);
@@ -54,7 +59,12 @@ test("visor 3D: dibuja, el aviso de prototipo está visible y cambiar el aspecto
 
   const s0 = await stats(page);
   console.log(`[visor-3d] programas al montar: ${s0.visor.programs} ${JSON.stringify(s0.visor.programNames)}`);
-  expect(s0.visor.programs).toBe(2);
+  // R1: dos programas del material (relief y smooth) más los cuatro de la sombra de contacto, todos al montar.
+  expect(s0.visor.programNames.filter((n) => n.startsWith("loopita-fiber")).sort()).toEqual(["loopita-fiber-relief", "loopita-fiber-smooth"]);
+  expect(s0.visor.programNames.filter((n) => n.startsWith("loopita-contact")).sort()).toEqual(SCENERY_PROGRAMS);
+  expect(s0.visor.programs).toBe(2 + SCENERY_PROGRAMS.length);
+  expect(s0.visor.environment).toBe(true);
+  expect(s0.visor.contactShadow).toBe(true);
   expect(s0.visor.stitches).toBe(1_800);
   expect(s0.visor.triangles).toBeGreaterThan(3_000);
 
@@ -78,6 +88,8 @@ test("visor 3D: dibuja, el aviso de prototipo está visible y cambiar el aspecto
   await call(page, (a) => a.hoverToPaint(null));
   const after = await stats(page);
   expect(after.visor.programs).toBe(base);
+  // R1: aspectos, Colores planos y la vista previa no hornean la sombra de contacto.
+  expect(after.visor.contactShadowBakes).toBe(before.visor.contactShadowBakes);
   // Guardia de rendimiento (sección 6b): 0 escenas, 0 mallas y 0 atributos al cambiar aspectos.
   expect(after.controlador.buildScene).toBe(before.controlador.buildScene);
   expect(after.visor.attributesMarked).toBe(before.visor.attributesMarked);
@@ -94,6 +106,70 @@ test("visor 3D: dibuja, el aviso de prototipo está visible y cambiar el aspecto
   const r1 = await stats(page);
   expect(r1.controlador.partsBuilt).toBe(r0.controlador.partsBuilt);
   expect(r1.controlador.partsRecolored).toBe(r0.controlador.partsRecolored + 1);
+  expect(r1.visor.contactShadowBakes, "recolorear no hornea la sombra").toBe(r0.visor.contactShadowBakes);
+  // Cambiar la forma sí la hornea (una vez por edición).
+  const ms: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    await call(page, (a) => a.editToPaint());
+    ms.push((await stats(page)).visor.lastContactShadowMs);
+  }
+  expect((await stats(page)).visor.contactShadowBakes).toBe(r0.visor.contactShadowBakes + 6);
+  console.log(`[r1] horneado de la sombra (CPU, ms): ${ms.map((x) => x.toFixed(2)).join(", ")}`);
+});
+
+/*
+ * Escena e iluminación (R1): la luz principal queda fija en el mundo, así que el lado de atrás lo iluminan el relleno
+ * y el entorno. De espaldas, la pieza no puede quedar negra: su brillo medio es al menos la mitad del de frente. Bajo
+ * la pieza, la sombra de contacto oscurece el suelo y no toca el fondo de las esquinas.
+ */
+test("visor 3D: de espaldas la pieza no queda negra y la sombra de contacto está bajo la pieza (R1)", async ({ page }, info) => {
+  await openViewer(page);
+  await call(page, (a) => a.select("fixture-b"));
+  await call(page, (a, hex) => a.looksToPaint("algodon", hex), CALIBRATION_HEX);
+  const canvas = page.getByTestId("visor-3d-lienzo");
+  const front = await canvas.screenshot();
+  await call(page, (a) => a.viewFrom(180));
+  const back = await canvas.screenshot();
+  await call(page, (a) => a.viewFrom(180));
+  await info.attach("r1-frente.png", { body: front, contentType: "image/png" });
+  await info.attach("r1-espaldas.png", { body: back, contentType: "image/png" });
+  const mf = await lookMetrics(page, front);
+  const mb = await lookMetrics(page, back);
+  console.log(`[r1] frente ${JSON.stringify(mf)} espaldas ${JSON.stringify(mb)}`);
+  expect(mf.mean).toBeGreaterThan(20);
+  expect(mb.mean, "de espaldas, brillo medio de la pieza").toBeGreaterThan(mf.mean * 0.5);
+
+  const floor = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const { data } = g.getImageData(0, 0, c.width, c.height);
+    const at = (x: number, y: number) => {
+      const i = (Math.floor(y) * c.width + Math.floor(x)) * 4;
+      return [data[i]!, data[i + 1]!, data[i + 2]!];
+    };
+    const lum = ([r, gg, b]: number[]) => 0.2126 * r! + 0.7152 * gg! + 0.0722 * b!;
+    const bg = lum(at(20, 20)); // lejos del borde redondeado del contenedor
+    // Columna del centro: el píxel rojo más bajo es el borde de abajo de la pieza; justo debajo se ve el suelo.
+    const x = c.width / 2;
+    let bottom = -1;
+    for (let y = 0; y < c.height; y++) {
+      const [r, gg] = at(x, y);
+      if (r! - gg! > 40) bottom = y;
+    }
+    const below: number[] = [];
+    for (let y = bottom + 3; y < Math.min(c.height, bottom + 9); y++) below.push(lum(at(x, y)));
+    return { bg, bottom, below: below.reduce((s, v) => s + v, 0) / Math.max(1, below.length), corner: lum(at(c.width - 20, c.height - 20)) };
+  }, front.toString("base64"));
+  console.log(`[r1] suelo ${JSON.stringify(floor)}`);
+  expect(floor.bottom, "la pieza se ve").toBeGreaterThan(0);
+  expect(floor.below, "la sombra oscurece el suelo bajo la pieza").toBeLessThan(floor.bg - 15);
+  expect(Math.abs(floor.corner - floor.bg), "las esquinas siguen siendo fondo").toBeLessThan(2);
 });
 
 test("visor 3D: degradación fuera de los límites y siluetas (secciones 6c y 8; CA4-V5)", async ({ page }) => {

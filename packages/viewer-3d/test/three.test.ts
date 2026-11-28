@@ -10,6 +10,18 @@ import { describe, it } from "node:test";
 import * as THREE from "three";
 import { buildPartMesh, buildScene, colorizePartMesh } from "../src/index.ts";
 import {
+  CONTACT_SHADOW_FLOOR_OFFSET,
+  CONTACT_SHADOW_REACH,
+  CONTACT_SHADOW_RESOLUTION,
+  CONTACT_SHADOW_SPREAD,
+  ENVIRONMENT_INTENSITY,
+  KEY_LIGHT_DIRECTION,
+  FILL_LIGHT_DIRECTION,
+  SCENERY_PROGRAM_NAMES,
+  SHADOW_MAP_ENABLED,
+  TONE_MAPPING,
+  contactShadowLayout,
+  createThreeRenderer,
   LOD_STITCH_BUDGET,
   MAX_YARNS,
   PROGRAM_CACHE_KEYS,
@@ -28,6 +40,7 @@ import {
   viewerPolicy,
   writeLooks,
 } from "../src/three/index.ts";
+import { fakeGl } from "./support/fake-gl.ts";
 import { METRICS, fixtureAPart, forAll, genSavable, profileOf, readPart, roundPieceText, withYarns } from "./support/fixtures.ts";
 
 const yarnIds = ["A", "B", "C"];
@@ -280,5 +293,291 @@ describe("límites entre paquetes (CA4-V8, ADR 0010 sección 9)", () => {
 
   it("ninguna textura viene de un archivo de imagen", () => {
     for (const f of files(src)) assert.doesNotMatch(readFileSync(f, "utf8"), /TextureLoader|ImageLoader|\.(png|jpe?g|webp|ktx2)["']/i, f.pathname);
+  });
+});
+
+/*
+ * Escena e iluminación (R1; plan de realismo 3D, sección 4) con un `WebGLRenderer` falso (sin GPU): entorno puesto
+ * antes de compilar, luces fijas, sombra de contacto horneada solo cuando cambia la geometría, fuera de `pick` y de
+ * `bounds`, liberada en `dispose`, y sombras propias y tone mapping detrás de sus constantes.
+ */
+describe("escena e iluminación (R1)", () => {
+  const looks = [{ hex: "#BA222C", halo: 0, sheen: 0, definition: 0 }];
+  const headText = roundPieceText("Cabeza", 6, 6, 4);
+  const sceneOf = (texts: string[], previous?: ReturnType<typeof buildScene>["cache"]) =>
+    buildScene({ pattern: withYarns(texts.map((t, i) => readPart(t, `p${i}`))), metrics: () => METRICS, ...(previous ? { previous } : {}) });
+  const mount = (o: { shadowMap?: boolean; toneMapping?: "canvas" | "aces" | "agx" } = {}) => {
+    const f = fakeGl();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 1000);
+    const r = createThreeRenderer({ gl: f.gl, scene, camera, invalidate: () => {}, ...o });
+    return { f, scene, camera, r };
+  };
+  const contactRenders = (calls: ReturnType<typeof fakeGl>["calls"]) => calls.filter((c) => (c.name === "render" || c.name === "setRenderTarget") && c.renderTarget?.texture.name.startsWith("loopita-contact"));
+  const byName = (scene: THREE.Scene, name: string) => scene.getObjectByName(name) as THREE.Mesh | THREE.DirectionalLight | undefined;
+
+  it("constantes nuevas: valores iniciales, sombras propias apagadas y tone mapping sin tocar", () => {
+    assert.equal(SHADOW_MAP_ENABLED, false);
+    assert.equal(TONE_MAPPING, "canvas");
+    assert.ok(CONTACT_SHADOW_RESOLUTION <= 256);
+    assert.ok(ENVIRONMENT_INTENSITY > 0 && ENVIRONMENT_INTENSITY <= 1);
+    assert.deepEqual([...SCENERY_PROGRAM_NAMES], ["loopita-contact-depth", "loopita-contact-blur-h", "loopita-contact-blur-v", "loopita-contact-plane"]);
+    const src = readFileSync(new URL("../src/three/constants.ts", import.meta.url), "utf8");
+    const r1 = src.slice(src.indexOf("Escena e iluminación (R1)"));
+    const docs = (r1.match(/\/\*\*[\s\S]*?\*\/\s*export const \w+/g) ?? []).filter((d) => !d.endsWith("SCENERY_PROGRAM_NAMES"));
+    assert.ok(docs.length >= 12);
+    for (const d of docs) assert.match(d, /calibrar en R4/, d);
+  });
+
+  it("contactShadowLayout: plano cuadrado bajo la huella, debajo del punto más bajo; nulo sin caja", () => {
+    const l = contactShadowLayout([-1, 0, -2], [3, 4, 2])!;
+    const radius = 0.5 * Math.hypot(4, 4, 4);
+    assert.deepEqual(l.center, [1, -CONTACT_SHADOW_FLOOR_OFFSET * radius, 0]);
+    assert.equal(l.size, 4 * CONTACT_SHADOW_SPREAD);
+    assert.equal(l.reach, CONTACT_SHADOW_REACH * radius);
+    assert.equal(contactShadowLayout([0, 0, 0], [0, 0, 0]), null);
+    assert.equal(contactShadowLayout([0, 0, 0], [Number.NaN, 1, 1]), null);
+    assert.equal(contactShadowLayout([1, 1, 1], [0, 2, 2]), null);
+    forAll(
+      "sombra de contacto",
+      (r) => {
+        const min = [r.int(-50, 50), r.int(-50, 50), r.int(-50, 50)];
+        return { min, max: min.map((x) => x + r.int(0, 30) + r.int(0, 9) / 10) };
+      },
+      ({ min, max }) => {
+        const out = contactShadowLayout(min, max);
+        if (max.every((x, i) => x === min[i])) return assert.equal(out, null);
+        assert.ok(out);
+        assert.ok(out.size >= Math.max(max[0]! - min[0]!, max[2]! - min[2]!), "cubre la huella");
+        assert.ok(out.center[1] < min[1]!, "bajo el punto más bajo");
+        assert.ok(out.reach > 0 && out.size > 0 && out.center.every(Number.isFinite));
+      },
+    );
+  });
+
+  it("la profundidad de three todavía tiene la línea que reemplaza la sombra (aviso al subir three)", () => {
+    assert.ok(THREE.ShaderLib.depth.fragmentShader.includes("gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );"));
+  });
+
+  it("al montar: entorno puesto antes de compilar, dos programas del material más el plano, y un horneado de sonda", () => {
+    const { f, scene, r } = mount();
+    const compiles = f.calls.filter((c) => c.name === "compile");
+    assert.equal(compiles.length, 2);
+    assert.deepEqual(compiles.map((c) => c.materials!.filter((n) => n.startsWith("loopita-fiber"))), [["loopita-fiber-relief"], ["loopita-fiber-smooth"]]);
+    for (const c of compiles) {
+      assert.ok(c.environment, "scene.environment ya está puesto en gl.compile");
+      assert.equal(c.environment, scene.environment);
+      assert.ok(c.materials!.includes("loopita-contact-plane"), "el plano también se compila");
+    }
+    assert.equal(scene.environmentIntensity, ENVIRONMENT_INTENSITY);
+    // El horneado de sonda (profundidad y desenfoque) va después de compilar y deja el destino en la pantalla.
+    const firstCompile = f.calls.indexOf(compiles[0]!);
+    const probe = contactRenders(f.calls);
+    assert.equal(probe.filter((c) => c.name === "render").length, 3, "profundidad + dos pasadas");
+    assert.ok(f.calls.indexOf(probe[0]!) > firstCompile);
+    assert.equal(f.calls.at(-1)?.name, "setRenderTarget");
+    assert.equal(f.calls.at(-1)?.renderTarget, null);
+    const st = r.stats();
+    assert.equal(st.contactShadowBakes, 0, "la sonda no cuenta");
+    assert.equal(st.environment, true);
+    assert.equal(st.contactShadow, false, "sin piezas no hay sombra visible");
+  });
+
+  it("luces fijas en el mundo (no siguen a la cámara) con relleno del lado opuesto", () => {
+    const { scene, camera, r } = mount();
+    r.setScene(sceneOf([headText]), looks);
+    const key = byName(scene, "loopita-luz-principal") as THREE.DirectionalLight;
+    const fill = byName(scene, "loopita-luz-relleno") as THREE.DirectionalLight;
+    assert.ok(key?.isDirectionalLight && fill?.isDirectionalLight);
+    assert.equal(camera.children.length, 0, "nada pegado a la cámara");
+    const dir = (l: THREE.DirectionalLight) => l.getWorldPosition(new THREE.Vector3()).sub(l.target.getWorldPosition(new THREE.Vector3())).normalize();
+    const k0 = dir(key);
+    assert.ok(k0.distanceTo(new THREE.Vector3(...KEY_LIGHT_DIRECTION).normalize()) < 1e-9);
+    assert.ok(dir(fill).distanceTo(new THREE.Vector3(...FILL_LIGHT_DIRECTION).normalize()) < 1e-9);
+    assert.ok(dir(fill).dot(k0) < 0, "el relleno llega del lado opuesto");
+    camera.position.set(40, -10, -30);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+    scene.updateMatrixWorld(true);
+    assert.ok(dir(key).distanceTo(k0) < 1e-9, "mover la cámara no mueve la luz");
+    // La luz apunta al centro de la escena.
+    const b = r.bounds()!;
+    assert.ok(key.target.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...b.center)) < 1e-9);
+  });
+
+  it("la sombra se hornea al cambiar la geometría y no con aspectos, vista previa, resaltado, A/B, nivel de detalle ni recoloreo", () => {
+    const { f, scene, r } = mount();
+    const pattern = withYarns([readPart(headText, "p0")]);
+    const s1 = buildScene({ pattern, metrics: () => METRICS });
+    r.setScene(s1, looks);
+    assert.equal(r.stats().contactShadowBakes, 1);
+    assert.equal(r.stats().contactShadow, true);
+    const plane = byName(scene, "loopita-contact-shadow") as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    const texture = plane.material.map;
+    f.mark();
+    r.setLooks([{ hex: "#123456", halo: 1, sheen: 1, definition: 1 }]);
+    r.setPreviewOverride({ yarn: 0, look: { hex: "#25A8A6", halo: 0, sheen: 0, definition: 0 } });
+    r.setPreviewOverride(null);
+    r.setHighlight({ partId: "p0", roundIndex: 2 });
+    r.setHighlight(null);
+    r.setMaterialVariant("base");
+    assert.equal(byName(scene, "loopita-contact-shadow"), plane, "mismo plano en las dos variantes");
+    assert.equal(plane.material.map, texture);
+    assert.equal(plane.visible, true);
+    r.setMaterialVariant("fiber");
+    r.setLod("smooth");
+    r.setLod("relief");
+    // La misma escena otra vez (`kept`) y una recoloreada (`recolored`: misma forma).
+    const s2 = buildScene({ pattern, metrics: () => METRICS, previous: s1.cache });
+    assert.ok(s2.updates.every((u) => u.kind === "kept"));
+    r.setScene(s2, looks);
+    const recolored = withYarns([readPart(headText, "p0")]);
+    recolored.parts[0]!.rounds[3]!.items = [{ type: "color", yarn: "B" }, ...recolored.parts[0]!.rounds[3]!.items];
+    const s3 = buildScene({ pattern: recolored, metrics: () => METRICS, previous: s2.cache });
+    assert.deepEqual(s3.updates.map((u) => u.kind), ["recolored"]);
+    r.setScene(s3, looks);
+    assert.equal(r.stats().contactShadowBakes, 1, "sin horneados nuevos");
+    assert.deepEqual(contactRenders(f.since()), [], "ni un dibujo a la textura de la sombra");
+    // Cambiar la forma sí la hornea, una vez.
+    r.setScene(sceneOf([roundPieceText("Cabeza", 6, 7, 4)], s3.cache), looks);
+    assert.equal(r.stats().contactShadowBakes, 2);
+    // Una oreja más (otra parte) también.
+    r.setScene(sceneOf([roundPieceText("Cabeza", 6, 7, 4), roundPieceText("Oreja", 6, 2, 2)]), looks);
+    assert.equal(r.stats().contactShadowBakes, 3);
+  });
+
+  it("modo siluetas: no hornea ni dibuja nada y oculta la sombra; al volver, la hornea otra vez", () => {
+    const { f, r } = mount();
+    const s = sceneOf([headText]);
+    r.setScene(s, looks);
+    f.mark();
+    r.setScene({ instances: s.instances, stitchCount: SCENE_HARD_STITCH_CAP + 1 }, looks);
+    assert.equal(r.policy.mode, "silhouettes");
+    assert.deepEqual(f.since().filter((c) => c.name === "render" || c.name === "setRenderTarget"), []);
+    assert.equal(r.stats().contactShadow, false);
+    assert.equal(r.stats().contactShadowBakes, 1);
+    r.setScene(sceneOf([headText]), looks);
+    assert.equal(r.stats().contactShadow, true);
+    assert.equal(r.stats().contactShadowBakes, 2);
+    // Sin partes: se oculta sin dibujar.
+    f.mark();
+    r.setScene({ instances: [] }, looks);
+    assert.equal(r.stats().contactShadow, false);
+    assert.deepEqual(contactRenders(f.since()), []);
+  });
+
+  it("la sombra queda fuera de `bounds` y de `pick`", () => {
+    const { scene, camera, r } = mount();
+    r.setScene(sceneOf([headText]), looks);
+    const b = r.bounds()!;
+    const root = scene.getObjectByName("loopita-amigurumi")!;
+    const box = new THREE.Box3();
+    root.updateMatrixWorld(true);
+    for (const m of root.children as THREE.Mesh[]) box.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld));
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    assert.ok(Math.abs(b.radius - sphere.radius) < 1e-9, "el radio es el de las piezas");
+    const plane = byName(scene, "loopita-contact-shadow") as THREE.Mesh;
+    assert.ok(plane.scale.x > 2 * b.radius * 0.9, "el plano es más ancho que la pieza");
+
+    camera.position.set(b.center[0], b.center[1] + b.radius, b.center[2] + 4 * b.radius);
+    camera.lookAt(...b.center);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+    assert.equal(r.pick(0, 0)?.partId, "p0", "el centro toca la pieza");
+    // Un punto del plano fuera de la pieza: el rayo no toca la caja de la pieza, solo el plano.
+    const half = plane.scale.x / 2;
+    const p = plane.position.clone().add(new THREE.Vector3(0.9 * half, 0, 0.9 * half));
+    const ray = new THREE.Ray(camera.position.clone(), p.clone().sub(camera.position).normalize());
+    assert.equal(ray.intersectsBox(box), false);
+    const ndc = p.clone().project(camera);
+    assert.ok(Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1, "el punto se ve");
+    assert.equal(r.pick(ndc.x, ndc.y), null);
+  });
+
+  it("dispose restaura el entorno previo, quita luces y sombra y libera sus texturas", () => {
+    const f = fakeGl();
+    const scene = new THREE.Scene();
+    const previous = new THREE.Texture();
+    scene.environment = previous;
+    scene.environmentIntensity = 0.3;
+    const r = createThreeRenderer({ gl: f.gl, scene, camera: new THREE.PerspectiveCamera(), invalidate: () => {} });
+    r.setScene(sceneOf([headText]), looks);
+    const env = scene.environment!;
+    assert.notEqual(env, previous);
+    const plane = byName(scene, "loopita-contact-shadow") as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    const freed: string[] = [];
+    env.addEventListener("dispose", () => freed.push("entorno"));
+    plane.material.addEventListener("dispose", () => freed.push("plano"));
+    const original = THREE.WebGLRenderTarget.prototype.dispose;
+    THREE.WebGLRenderTarget.prototype.dispose = function (this: THREE.WebGLRenderTarget) {
+      if (this.texture.name.startsWith("loopita-contact")) freed.push(this.texture.name);
+      return original.call(this);
+    };
+    try {
+      r.dispose();
+    } finally {
+      THREE.WebGLRenderTarget.prototype.dispose = original;
+    }
+    assert.equal(scene.environment, previous);
+    assert.equal(scene.environmentIntensity, 0.3);
+    assert.deepEqual(freed.sort(), ["entorno", "loopita-contact-shadow", "loopita-contact-shadow-blur", "plano"]);
+    assert.equal(scene.getObjectByName("loopita-escena"), undefined);
+    assert.equal(scene.getObjectByName("loopita-amigurumi"), undefined);
+    assert.equal(scene.children.length, 0);
+  });
+
+  it("contexto restaurado: rehace el entorno y la sombra una vez", () => {
+    const { f, scene, r } = mount();
+    r.setScene(sceneOf([headText]), looks);
+    const env = scene.environment!;
+    let freed = false;
+    env.addEventListener("dispose", () => (freed = true));
+    f.canvas.dispatchEvent(new Event("webglcontextrestored"));
+    assert.ok(freed);
+    assert.notEqual(scene.environment, env);
+    assert.equal(r.stats().environment, true);
+    assert.equal(r.stats().contactShadowBakes, 2);
+    r.dispose();
+    f.canvas.dispatchEvent(new Event("webglcontextrestored")); // después de liberar no hace nada
+    assert.equal(r.stats().contactShadowBakes, 2);
+  });
+
+  it("sombras propias detrás de su opción: proyectan y reciben, el mapa se rehace solo con la geometría, dispose restaura", () => {
+    const { f, scene, r } = mount({ shadowMap: true });
+    assert.equal(f.gl.shadowMap.enabled, true);
+    assert.equal(f.gl.shadowMap.autoUpdate, false);
+    r.setScene(sceneOf([headText]), looks);
+    assert.equal(f.gl.shadowMap.needsUpdate, true);
+    assert.equal((byName(scene, "loopita-luz-principal") as THREE.DirectionalLight).castShadow, true);
+    const meshes = scene.getObjectByName("loopita-amigurumi")!.children as THREE.Mesh[];
+    assert.ok(meshes.length > 0 && meshes.every((m) => m.castShadow && m.receiveShadow));
+    f.gl.shadowMap.needsUpdate = false;
+    r.setLooks(looks);
+    r.setHighlight({ partId: "p0" });
+    assert.equal(f.gl.shadowMap.needsUpdate, false, "aspectos y resaltado no rehacen el mapa");
+    r.dispose();
+    assert.equal(f.gl.shadowMap.enabled, false);
+    assert.equal(f.gl.shadowMap.autoUpdate, true);
+
+    const off = mount();
+    off.r.setScene(sceneOf([headText]), looks);
+    assert.equal(off.f.gl.shadowMap.enabled, false);
+    assert.equal((byName(off.scene, "loopita-luz-principal") as THREE.DirectionalLight).castShadow, false);
+  });
+
+  it("tone mapping: `canvas` no lo toca; `agx` y `aces` lo fijan antes de compilar y dispose lo restaura", () => {
+    const canvas = mount();
+    assert.ok(canvas.f.calls.filter((c) => c.name === "compile").every((c) => c.toneMapping === THREE.ACESFilmicToneMapping));
+    for (const [mode, expected] of [
+      ["agx", THREE.AgXToneMapping],
+      ["aces", THREE.ACESFilmicToneMapping],
+    ] as const) {
+      const f = fakeGl();
+      f.gl.toneMapping = THREE.NeutralToneMapping;
+      const r = createThreeRenderer({ gl: f.gl, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), invalidate: () => {}, toneMapping: mode });
+      assert.ok(f.calls.filter((c) => c.name === "compile").every((c) => c.toneMapping === expected), mode);
+      r.dispose();
+      assert.equal(f.gl.toneMapping, THREE.NeutralToneMapping);
+    }
   });
 });
