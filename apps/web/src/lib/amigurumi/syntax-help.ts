@@ -762,26 +762,190 @@ export function renumberRound(line: string, next: number): string {
   return `${prefix}${next}${range}:${line.slice(m[0].length)}`;
 }
 
+interface Span {
+  start: number;
+  end: number;
+  /** Para un grupo: dónde está su «]». */
+  close?: number;
+}
+
+/** Elementos de un cuerpo de vuelta (puntos, cambios de lana y grupos, en todos los niveles), con su posición en `text`. */
+function elementSpans(text: string, from: number, to: number): Span[] {
+  const spans: Span[] = [];
+  const levels: Array<{ start: number; close?: number }> = [{ start: from }];
+  const flush = (lv: { start: number; close?: number }, end: number) => {
+    let x = lv.start;
+    let y = end;
+    while (x < y && /\s/.test(text[x] as string)) x++;
+    while (y > x && /\s/.test(text[y - 1] as string)) y--;
+    if (x < y) spans.push(lv.close !== undefined ? { start: x, end: y, close: lv.close } : { start: x, end: y });
+  };
+  for (let i = from; i < to; i++) {
+    const ch = text[i];
+    if (ch === "[") levels.push({ start: i + 1 });
+    else if (ch === "]" && levels.length > 1) {
+      flush(levels.pop() as { start: number }, i);
+      (levels[levels.length - 1] as { close?: number }).close = i;
+    } else if (ch === ",") {
+      flush(levels[levels.length - 1] as { start: number }, i);
+      levels[levels.length - 1] = { start: i + 1 };
+    }
+  }
+  while (levels.length > 0) flush(levels.pop() as { start: number }, to);
+  return spans;
+}
+
 /**
- * Nuevo texto al insertar `ins` en la posición del cursor. `inline` va en la línea del cursor (con una coma si hace
- * falta); `line` va en su propia línea, debajo de la del cursor (o en ella, si está vacía), con el número de vuelta
- * que sigue. Devuelve el texto y dónde queda el cursor.
+ * Lleva una posición del cuerpo de una vuelta a un límite de elemento: nunca dentro de una palabra, de un número ni de
+ * un grupo. `dir` dice hacia dónde se corre si cae dentro de un elemento (`end` por omisión; `start` al principio de una
+ * selección). Entre dos elementos, o justo dentro de un corchete, se queda donde está.
+ */
+function snapToBoundary(spans: Span[], c: number, dir: "start" | "end"): number {
+  let inner: Span | null = null;
+  for (const sp of spans) {
+    if (sp.start < c && c < sp.end && (inner === null || sp.end - sp.start < inner.end - inner.start)) inner = sp;
+  }
+  if (!inner) return c;
+  if (inner.close !== undefined && c <= inner.close) return c; // dentro de los corchetes pero entre elementos
+  return dir === "start" ? inner.start : inner.end;
+}
+
+const COUNT_TAIL_RE = /\s*\(\s*\d+\s*(?:(?:pts?|puntos|sts?|stitches)\s*)?\)\s*$/i;
+
+/** Inicio de la línea que contiene `at` y su fin (sin el salto). */
+function lineBounds(text: string, at: number): { start: number; eol: number } {
+  const start = text.lastIndexOf("\n", at - 1) + 1;
+  const e = text.indexOf("\n", at);
+  return { start, eol: e < 0 ? text.length : e };
+}
+
+/** Líneas de vuelta del texto: `[inicio de línea, fin de línea, fin del encabezado «Vn:»]`. */
+function roundLines(text: string): Array<[number, number, number]> {
+  const out: Array<[number, number, number]> = [];
+  let pos = 0;
+  for (const line of text.split("\n")) {
+    if (line.length <= PARSE_LIMITS.maxLineLength) {
+      const m = ROUND_NUMBER_RE.exec(line);
+      if (m) out.push([pos, pos + line.length, pos + m[0].length]);
+    }
+    pos += line.length + 1;
+  }
+  return out;
+}
+
+function insertInline(text: string, a: number, b: number, ins: Insertion): { text: string; caret: number } {
+  const rounds = roundLines(text);
+  if (rounds.length === 0) {
+    // Sin ninguna vuelta: el trozo abre la V1 en una línea nueva.
+    const lead = text === "" || text.endsWith("\n") ? "" : "\n";
+    const piece = `${lead}V1: ${ins.text}`;
+    return { text: text + piece, caret: text.length + piece.length };
+  }
+  const here = lineBounds(text, a);
+  let target = rounds.find((r) => r[0] === here.start);
+  let atCaret = a;
+  let atEnd = b;
+  if (!target || a < target[2]) {
+    // Cursor en un encabezado, en una nota, en una línea vacía o antes del «Vn:»: el final de esa vuelta, o el de la
+    // vuelta de abajo (o la de arriba, si no hay).
+    target = target ?? rounds.find((r) => r[0] > here.start) ?? [...rounds].reverse().find((r) => r[0] < here.start) ?? rounds[0];
+    atCaret = atEnd = Number.MAX_SAFE_INTEGER;
+  }
+  const [lineStart, eol, headerEnd] = target as [number, number, number];
+  const lineText = text.slice(lineStart, eol);
+  const countAt = COUNT_TAIL_RE.exec(lineText.slice(headerEnd - lineStart));
+  const bodyEnd = countAt ? headerEnd + countAt.index : eol;
+  const isCount = /^\(\d+\)$/.test(ins.text);
+  let bodyStart = headerEnd;
+  while (bodyStart < bodyEnd && /\s/.test(text[bodyStart] as string)) bodyStart++;
+
+  if (isCount) {
+    // El conteo final es uno solo: reemplaza al que ya está, al final de la línea.
+    const trimmedEnd = countAt ? headerEnd + countAt.index : eol;
+    const before = text.slice(0, trimmedEnd).replace(/[ \t]+$/, "");
+    const piece = `${before.endsWith(":") ? "" : " "}${ins.text}`;
+    return { text: before + piece + text.slice(eol), caret: before.length + piece.length };
+  }
+
+  const clamp = (x: number) => Math.max(bodyStart, Math.min(x, bodyEnd));
+  const spans = elementSpans(text, bodyStart, bodyEnd);
+  let s = snapToBoundary(spans, clamp(atCaret), atEnd === atCaret ? "end" : "start");
+  let e = atEnd === atCaret ? s : snapToBoundary(spans, clamp(atEnd), "end");
+  if (e < s) e = s;
+  if (e > s) {
+    // Una selección que empieza y termina en niveles distintos de corchetes no se reemplaza: se inserta al final de donde empieza.
+    let depth = 0;
+    let balanced = true;
+    for (const ch of text.slice(s, e)) {
+      if (ch === "[") depth++;
+      else if (ch === "]" && --depth < 0) balanced = false;
+    }
+    if (depth !== 0) balanced = false;
+    if (!balanced) s = e = snapToBoundary(spans, clamp(atCaret), "end");
+  }
+  // Vecinos: el primer carácter que no es espacio a cada lado, dentro del cuerpo.
+  let l = s;
+  while (l > bodyStart && /\s/.test(text[l - 1] as string)) l--;
+  const leftCh = l > bodyStart ? (text[l - 1] as string) : "";
+  let r = e;
+  while (r < bodyEnd && /\s/.test(text[r] as string)) r++;
+  const rightCh = r < bodyEnd ? (text[r] as string) : "";
+
+  let lead = "";
+  if (leftCh === "") lead = s === headerEnd ? " " : "";
+  else if (leftCh === "[") lead = "";
+  else if (leftCh === ",") lead = /\s$/.test(text.slice(0, s)) ? "" : " ";
+  else {
+    lead = ", ";
+    s = l; // sin espacios sobrantes antes de la coma
+  }
+  let trail = "";
+  if (rightCh === "" ) {
+    trail = r >= bodyEnd && bodyEnd < eol && !/^\s/.test(text.slice(e)) ? " " : "";
+  } else if (rightCh === "," || rightCh === "]") trail = "";
+  else {
+    trail = ", ";
+    e = r; // sin espacios sobrantes tras la coma
+  }
+  const piece = lead + ins.text;
+  return { text: text.slice(0, s) + piece + trail + text.slice(e), caret: s + piece.length };
+}
+
+/**
+ * Nuevo texto al insertar `ins` en la posición del cursor. `inline` va dentro del cuerpo de una vuelta, siempre en un
+ * límite de elemento (nunca partiendo una palabra, un número o el conteo final) y con la coma o el espacio que
+ * hagan falta; si el cursor está en un encabezado, una nota o antes del «Vn:», va en la vuelta de abajo (o la de
+ * arriba si no hay). `line` va en su propia línea, debajo de la vuelta del cursor (con sus notas) o en la línea si está
+ * vacía, con el número de vuelta que sigue. Devuelve el texto y dónde queda el cursor.
  */
 export function insertIntoText(text: string, start: number, end: number, ins: Insertion): { text: string; caret: number } {
   const a = Math.max(0, Math.min(start, text.length));
-  const b = Math.max(a, Math.min(end, text.length));
+  let b = Math.max(a, Math.min(end, text.length));
   if (ins.kind === "inline") {
-    const lineStart = text.lastIndexOf("\n", a - 1) + 1;
-    const before = text.slice(lineStart, a);
-    const needsComma = !(before.trim() === "" || /[:,\[(>]\s*$/.test(before) || /^\s*[A-Za-zÁ-ú.]+\s*-?\d+(?:\s*(?:-|–|—|a|to)\s*[A-Za-zÁ-ú]*\s*-?\d+)?\s*:\s*$/i.test(before)) && !ins.text.startsWith("(");
-    const lead = needsComma ? ", " : before.length > 0 && !/[\s\[(]$/.test(before) ? " " : "";
-    const piece = lead + ins.text;
-    return { text: text.slice(0, a) + piece + text.slice(b), caret: a + piece.length };
+    if (b > a && text.slice(a, b).includes("\n")) b = a; // una selección de varias líneas no se reemplaza
+    return insertInline(text, a, b, ins);
   }
   const eolAt = text.indexOf("\n", b);
-  const eol = eolAt < 0 ? text.length : eolAt;
+  const eol0 = eolAt < 0 ? text.length : eolAt;
   const lineStart = text.lastIndexOf("\n", a - 1) + 1;
-  const current = text.slice(lineStart, eol);
+  const current = text.slice(lineStart, eol0);
+  let eol = eol0;
+  if (ROUND_NUMBER_RE.test(ins.text) && current.trim() !== "") {
+    // Una vuelta nueva va después de la vuelta del cursor y de las notas que ya tiene.
+    const rounds = roundLines(text);
+    const owner = [...rounds].reverse().find((rd) => rd[0] <= lineStart);
+    if (owner) {
+      eol = Math.max(eol0, owner[1]);
+      for (;;) {
+        const nextStart = eol + 1;
+        if (nextStart > text.length) break;
+        const nl = text.indexOf("\n", nextStart);
+        const lineEnd = nl < 0 ? text.length : nl;
+        if (!/^\s*>/.test(text.slice(nextStart, lineEnd))) break;
+        eol = lineEnd;
+      }
+    }
+  }
   // La vuelta sigue a la última que está arriba del cursor; si hay más abajo, el validador avisará de la numeración.
   const body = renumberRound(ins.text, nextRoundNumber(text.slice(0, eol)));
   if (current.trim() === "") {
