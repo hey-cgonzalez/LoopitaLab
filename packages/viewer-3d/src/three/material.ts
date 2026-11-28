@@ -11,7 +11,7 @@
  *   solo cambian sus uniformes (`uHighlight`).
  * - **Aspecto neutro = material base**: con halo, brillo y definición en 0, sin hebra suelta y sin resaltado,
  *   cada término suma 0 o multiplica por 1 (prueba de captura en el E2E).
- * - **R3**: la cavidad del campo de alturas entra como `aoMap` (solo luz indirecta difusa) **en los dos materiales**, el
+ * - **R3**: la cavidad del campo de alturas entra como `aoMap` (solo luz del entorno, difusa y su reflejo; no la directa) **en los dos materiales**, el
  *   extendido y el base. La variación por punto (atributo `seed`: tono, rugosidad y fase del relieve) y el parallax
  *   (solo `"relief"`) escalan con la presencia de fibra, `smoothstep(0, FIBER_PRESENCE_RAMP, max(halo, brillo,
  *   definición))`: con el aspecto neutro valen 0, así que "neutro = base" se mantiene sin redefinir.

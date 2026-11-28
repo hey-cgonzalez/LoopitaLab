@@ -149,8 +149,8 @@ export const PLY_DEPTH = 0.1;
 export const PLY_LAY_DEG = 25;
 
 /**
- * Cavidad: cuánto oscurece la oclusión derivada del campo de alturas la luz **indirecta** difusa (el entorno), como
- * `aoMapIntensity` de `three`. No toca la luz directa. Igual en el material extendido y en el base, así que no rompe
+ * Cavidad: cuánto oscurece la oclusión derivada del campo de alturas la luz **indirecta** (el entorno), como
+ * `aoMapIntensity` de `three`: la difusa y, por `computeSpecularOcclusion`, también el reflejo del entorno. No toca la luz directa. Igual en el material extendido y en el base, así que no rompe
  * "neutro = base". Valor inicial, calibrar en R4.
  */
 export const CAVITY_OCCLUSION_INTENSITY = 0.5;

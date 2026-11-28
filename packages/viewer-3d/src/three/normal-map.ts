@@ -26,7 +26,11 @@ export interface StitchFieldData {
 
 const cache = new Map<string, StitchFieldData>();
 
-/** Datos del relieve para `size` y `lean` (deriva ya con su signo), generados una vez por proceso. */
+/**
+ * Datos del relieve para `size` y `lean` (deriva ya con su signo), generados una vez por proceso. Los arreglos se
+ * comparten entre todos los visores del proceso: son **de solo lectura** por contrato (escribirlos cambiaría el
+ * relieve de todos). `DataTexture` los lee sin modificarlos.
+ */
 export function stitchFieldData(size: number = STITCH_NORMAL_MAP_SIZE, lean = 0): StitchFieldData {
   const n = Math.max(1, Math.floor(size));
   const l = Number.isFinite(lean) ? lean : 0;
@@ -60,7 +64,7 @@ export function createStitchNormalMap(size: number = STITCH_NORMAL_MAP_SIZE, lea
 }
 
 /**
- * Campo del punto (RG8): R = cavidad, que el material usa como `aoMap` (oscurece solo la luz indirecta difusa), y G =
+ * Campo del punto (RG8): R = cavidad, que el material usa como `aoMap` (oscurece la luz del entorno: la difusa y, con `computeSpecularOcclusion` de `three`, también su reflejo; no la directa), y G =
  * altura para el parallax de `"relief"`.
  */
 export function createStitchFieldMap(size: number = STITCH_NORMAL_MAP_SIZE, lean = 0): THREE.DataTexture {
