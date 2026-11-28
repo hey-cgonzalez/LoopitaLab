@@ -144,7 +144,8 @@ export interface ThreeRendererOptions {
   /**
    * Programa trabajo para cuando la edición se asiente y devuelve cómo cancelarlo. Lo usa el horneado de la sombra
    * después de una edición (enmienda R1-15). Por omisión, `CONTACT_SHADOW_SETTLE_MS` sin ediciones nuevas y después
-   * `requestIdleCallback` (con `CONTACT_SHADOW_IDLE_TIMEOUT_MS`). Las pruebas pasan uno manual.
+   * `requestIdleCallback` (con `CONTACT_SHADOW_IDLE_TIMEOUT_MS`). Las pruebas pasan uno manual. La función devuelta
+   * debe cancelar de verdad: un programador que no cancela deja un horneado viejo sin forma de cancelarse.
    */
   scheduleIdle?: (fn: () => void) => () => void;
 }
@@ -367,7 +368,9 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     cancelPendingScenery();
     cancelScenery = scheduleIdle(() => {
       cancelScenery = null;
-      if (disposed || parts.size === 0) return;
+      // Con el contexto perdido no se hornea: el dibujo no haría nada y el contador mentiría. Al restaurarse, la escena
+      // se hornea al momento (QA R1-15).
+      if (disposed || parts.size === 0 || gl.getContext()?.isContextLost?.() === true) return;
       refreshScenery();
       invalidate();
     });

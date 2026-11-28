@@ -491,6 +491,22 @@ describe("escena e iluminación (R1)", () => {
     assert.equal(r.stats().contactShadowBakes, 3);
   });
 
+  it("con el contexto perdido el horneado diferido no corre ni cuenta (QA R1-15)", () => {
+    const { f, r, idle } = mount();
+    const s1 = sceneOf([headText]);
+    r.setScene(s1, looks);
+    const bakes = r.stats().contactShadowBakes;
+    r.setScene(sceneOf([roundPieceText("Cabeza", 6, 7, 4)], s1.cache), looks);
+    assert.equal(r.stats().contactShadowPending, true);
+    f.setContextLost(true);
+    f.mark();
+    idle.run();
+    assert.equal(r.stats().contactShadowBakes, bakes, "sin horneado con el contexto perdido");
+    assert.deepEqual(contactRenders(f.since()), [], "ni un dibujo a la textura de la sombra");
+    f.setContextLost(false);
+    r.dispose();
+  });
+
   it("después de una edición la sombra se hornea fuera de la edición, y varias ediciones seguidas se juntan (R1-15)", () => {
     const { f, r, idle, frames } = mount();
     r.setScene(sceneOf([headText]), looks);

@@ -25,6 +25,8 @@ export interface FakeGl {
   /** Llamadas desde `mark()`. */
   since(): FakeCall[];
   mark(): void;
+  /** Simula `isContextLost()` del contexto WebGL. */
+  setContextLost(v: boolean): void;
   canvas: EventTarget;
 }
 
@@ -33,6 +35,7 @@ export function fakeGl(): FakeGl {
   let marker = 0;
   let target: THREE.WebGLRenderTarget | null = null;
   const canvas = new EventTarget();
+  let contextLost = false;
   const clear = new THREE.Color(0xffffff);
   let clearAlpha = 1;
   const known: Record<string, unknown> = {
@@ -71,7 +74,7 @@ export function fakeGl(): FakeGl {
       calls.push({ name: "compile", target: scene, environment: (scene as THREE.Scene).environment ?? null, materials, toneMapping: known.toneMapping as THREE.ToneMapping });
     },
     render: (scene: THREE.Object3D) => calls.push({ name: "render", target: scene, renderTarget: target }),
-    getContext: () => ({ RGBA: 0x1908, UNSIGNED_BYTE: 0x1401, readPixels: () => calls.push({ name: "readPixels", renderTarget: target }) }),
+    getContext: () => ({ isContextLost: () => contextLost, RGBA: 0x1908, UNSIGNED_BYTE: 0x1401, readPixels: () => calls.push({ name: "readPixels", renderTarget: target }) }),
     clear: () => calls.push({ name: "clear", renderTarget: target }),
   };
   const gl = new Proxy(known, {
@@ -90,6 +93,7 @@ export function fakeGl(): FakeGl {
     calls,
     canvas,
     mark: () => void (marker = calls.length),
+    setContextLost: (v: boolean) => void (contextLost = v),
     since: () => calls.slice(marker),
   };
 }
