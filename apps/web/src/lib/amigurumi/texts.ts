@@ -329,7 +329,12 @@ export const AMIGURUMI_TEXTS = {
     tablaUk: "Reino Unido (UK)",
     tablaEnTuCuenta: "en tu cuenta",
     tablaHebras: "Hebras",
-    tablaNota: "Algunas abreviaturas están provisionales hasta validarlas con tejedoras: aum3, ht, hd, saltar, miss y MR.",
+    tablaNota:
+      "La tabla de EE. UU. y Reino Unido sigue al Craft Yarn Council (CYC). Son extensiones o nombres sin validar, que el CYC no define: aum3, ht, hd, saltar, miss, invdec y MR. Las variantes regionales del español tampoco están validadas.",
+    tablaOjo:
+      "Ojo: «dc» es punto alto en EE. UU. y punto bajo en Reino Unido; «tr» es punto alto doble en EE. UU. y punto alto en Reino Unido. Si copias un patrón en inglés, elige primero su terminología en tu cuenta: el editor no puede notar el cruce porque los conteos coinciden.",
+    noAceptaTitulo: "No se acepta, escríbelo así",
+    noAceptaIntro: "Lo que se escribe de forma natural y el editor no entiende. El mensaje es el real del editor.",
     limitesTitulo: "Límites",
     limitesIntro: "Los recomendados solo avisan: el patrón se guarda igual. Los topes del editor no se pueden pasar.",
     limiteRecomendado: "Recomendado",

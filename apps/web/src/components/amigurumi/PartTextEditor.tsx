@@ -275,6 +275,7 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
   }, [view, review, limitRounds]);
 
   const hasComment = view.warnings.some((w) => w.code === "PARSE_COMMENT");
+  const otherWarnings = view.warnings.filter((w) => w.code !== "PARSE_COMMENT");
   const roundItems = useMemo(() => [...(review?.byRound ?? new Map<number, ReviewItem[]>())].sort((a, b) => a[0] - b[0]), [review]);
   const reviewCount = roundItems.reduce((s, [, l]) => s + l.length, 0) + (review?.general.length ?? 0);
 
@@ -408,6 +409,17 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
             {COMMENT_WARNING}
           </p>
         ) : null}
+        {/* Los demás avisos de lectura (por ejemplo, más de una línea «Parte:»), con su línea. */}
+        {otherWarnings.map((w, k) => {
+          const line = Number((w.data as { line?: number } | undefined)?.line ?? 1);
+          return (
+            <p key={`${w.code}-${k}`} className="text-sm font-bold text-marino" data-testid="read-warning" data-code={w.code} data-line={line}>
+              <button type="button" className="text-left underline underline-offset-2" onClick={() => goToLine(line)} aria-label={`${T.irALinea(line)}: ${w.message}`}>
+                {T.lineaColumna(line, Number((w.data as { column?: number } | undefined)?.column ?? 1))}: {w.message}
+              </button>
+            </p>
+          );
+        })}
       </div>
 
       <section aria-labelledby={`${uid}-review`} className="grid gap-2" data-testid="part-review">

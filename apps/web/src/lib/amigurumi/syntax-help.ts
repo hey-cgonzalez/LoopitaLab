@@ -174,7 +174,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
       {
         id: "inicio-am",
         text: `Inicio: AM\n${R1}`,
-        meaning: "Anillo mágico. La primera vuelta puede tener cualquier cantidad de puntos (lo habitual es de 4 a 8; 6 es lo más común).",
+        meaning: "Anillo mágico. La primera vuelta puede tener cualquier cantidad de puntos (lo más común es 6, a veces 4 u 8).",
         key: "Inicio: AM",
         alts: ["Inicio: anillo mágico", "Inicio: anillo magico", "Inicio: MR", "Inicio: magic ring", "Start: AM"],
         expect: { produced: 6, start: { type: "magic_ring" } },
@@ -187,12 +187,13 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
         key: "en AM",
         alts: ["en el anillo mágico", "en anillo", "in MR", "into the magic ring"],
         expect: { produced: 6, start: { type: "magic_ring" } },
+        note: "Si no escribes «Inicio:», «en anillo» se entiende como anillo mágico (supuesto). Para un aro de cadeneta usa «Inicio: cad N».",
         insert: { kind: "line", text: R1 },
       },
       {
         id: "inicio-cadena",
         text: `Inicio: cad 6\nConstrucción: cerrada\nV1: 6 pb (6)`,
-        meaning: "Cadeneta inicial de 6 puntos. La V1 trabaja sobre esos 6 puntos.",
+        meaning: "Cadeneta inicial de 6 puntos. La V1 trabaja sobre esos 6 puntos. Si la cadeneta se cierra en aro y trabajas dentro del aro, la cantidad de la V1 es libre: el editor solo avisa.",
         key: "Inicio: cad 6",
         alts: ["Inicio: 6 cad", "Inicio: cadeneta 6", "Inicio: ch 6", "Inicio: 6 ch", "Start: ch 6"],
         expect: { produced: 6, start: { type: "chain", count: 6 }, construction: "joined" },
@@ -217,7 +218,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
       {
         id: "cerrada",
         text: `Inicio: cad 6\nConstrucción: cerrada\nV1: 6 pb (6)\nV2: 6 pb (6)`,
-        meaning: "Vueltas cerradas: cada vuelta se une al terminar. El pd de unión y la cadeneta de subida no se escriben como puntos.",
+        meaning: "Vueltas cerradas: cada vuelta se une al terminar. No se escriben ni se cuentan (convención del editor). Si tu patrón usa cad 3 como primer pa, escribe ese pa como parte de los puntos de la vuelta.",
         key: "cerrada",
         alts: ["cerradas", "unida", "joined"],
         expect: { produced: 6, construction: "joined", rounds: 2 },
@@ -226,7 +227,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
       {
         id: "hileras",
         text: `Inicio: cad 7\nConstrucción: hileras\nH1: 6 pb (6)\nH2: 6 pb (6)`,
-        meaning: "Hileras de ida y vuelta (pieza plana). Se numeran con H. Sobre una cadeneta de 7, la primera hilera trabaja 6 puntos, porque la primera cadeneta desde el ganchillo no se trabaja.",
+        meaning: "Hileras de ida y vuelta (pieza plana). Se numeran con H. Sobre una cadeneta de 7, la primera hilera de puntos bajos trabaja 6 puntos (la primera cadeneta desde el ganchillo no se trabaja). Con puntos más altos el número cambia y el editor solo avisa, no da error.",
         key: "hileras",
         alts: ["plano", "flat", "rows"],
         expect: { produced: 6, construction: "flat", rounds: 2, start: { type: "chain", count: 7 } },
@@ -274,7 +275,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
   {
     id: "puntos",
     title: "Puntos: cantidad y forma de escribirlos",
-    intro: "La tabla de abreviaturas está más abajo. La cantidad va antes, después o con una «x»; sin cantidad es 1.",
+    intro: "La tabla de abreviaturas está más abajo. La cantidad va antes, después o con una «x»; sin cantidad es 1. Los puntos se escriben con espacio: «6 pb», no «6pb».",
     examples: [
       {
         id: "cantidad-punto",
@@ -308,12 +309,13 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
         key: "2 cad",
         alts: ["2 ch", "cad x2"],
         expect: { produced: 14 },
+        note: "Se cuenta cada cadeneta como un punto de la vuelta siguiente (se trabaja en cada una, no en el arco).",
         insert: { kind: "inline", text: "2 cad" },
       },
       {
         id: "saltar",
         text: `${R12}\nV3: 10 pb, 2 saltar (10)`,
-        meaning: "«saltar» pasa de largo un punto de la vuelta anterior: usa uno y no deja ninguno. Aquí se trabajan 12 puntos y quedan 10.",
+        meaning: "«saltar» pasa de largo un punto de la vuelta anterior: usa uno y no deja ninguno. Aquí se trabajan 12 puntos y quedan 10. Se usa junto a «cad», para saltar los puntos bajo un arco de cadeneta.",
         key: "2 saltar",
         alts: ["2 sk", "2 skip"],
         expect: { produced: 10 },
@@ -324,6 +326,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
   {
     id: "aum-dism",
     title: "Aumentos y disminuciones",
+    intro: "En esta versión, «aum» y «dism» existen solo en punto bajo: no hay aumento ni disminución en punto alto.",
     examples: [
       {
         id: "aum",
@@ -342,7 +345,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
         key: "aum3",
         alts: ["inc3"],
         expect: { produced: 18 },
-        note: "«aum3» e «inc3» son abreviaturas provisionales: están pendientes de validar con tejedoras.",
+        note: "Ojo: «aum3» (pegado) es un aumento triple; «aum 3» o «3 aum» son tres aumentos seguidos. «aum3» e «inc3» son extensiones sin validar: el CYC no las define.",
         insert: { kind: "inline", text: "aum3 x6" },
       },
       {
@@ -357,7 +360,8 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
       {
         id: "invdec",
         text: `${R12}\nV3: [pb, invdec] x4 (8)`,
-        meaning: "Disminución invisible: se cuenta igual que «dism» (usa 2 puntos y deja 1).",
+        meaning: "Disminución invisible: es una técnica (se pasa el ganchillo solo por la hebra delantera de los dos puntos), no cambia el conteo. Para el patrón vale igual que «dism»: usa 2 puntos y deja 1. Al guardar, el editor la escribe como «dism», así que anota la técnica en una nota «>» si quieres conservarla.",
+        note: "El 2D y el 3D no distinguen la forma de la disminución.",
         key: "invdec",
         alts: [],
         expect: { produced: 8 },
@@ -433,7 +437,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
   {
     id: "hebras",
     title: "Hebra delantera y hebra trasera",
-    intro: "Se escribe después del punto. Sin hebra, se trabaja bajo las dos.",
+    intro: "Se escribe después del punto. Sin hebra, se trabaja bajo las dos. La hebra delantera es la más cercana a ti. En hileras, al volver, cambia respecto al derecho de la pieza.",
     examples: [
       {
         id: "ht",
@@ -485,6 +489,7 @@ export const SYNTAX_CATEGORIES: SyntaxCategory[] = [
         key: "@B",
         expect: { produced: 12 },
         blocks: "Bloque «Cambio de lana»: pasa a la lana B.",
+        note: "En la tela, el cambio de color se hace en la última lazada del punto anterior; el editor colorea desde el punto siguiente (convención).",
         insert: { kind: "inline", text: "@B" },
       },
       {
@@ -550,16 +555,43 @@ export const ERROR_EXAMPLES: ErrorExample[] = [
   { id: "rango-atras", title: "Rango hacia atrás", bad: `${R12}\nV5-3: 12 pb (12)`, code: "PARSE_RANGE", how: "El primer número del rango es el menor.", fix: `${R12}\nV3-5: 12 pb (12)`, fixProduced: 12 },
   { id: "anidado-hondo", title: "Demasiados grupos uno dentro de otro", bad: `V1: [[[[[[pb] x2] x2] x2] x2] x2] x2`, code: "PARSE_NESTING", how: `Caben hasta ${LIMITS.maxNesting - 1} niveles. Junta repeticiones o divide la vuelta.`, fix: "V1: [[[[[pb] x2] x2] x2] x2] x2 (32)", fixProduced: 32 },
   { id: "remate", title: "Encabezado que no existe", bad: `${R1}\nRemate: coser`, code: "PARSE_HEADER", how: "El remate se escribe en «Cierre:».", fix: `${R1}\nCierre: coser`, fixProduced: 6 },
-  { id: "ovalo", title: "Inicio en óvalo", bad: `Inicio: óvalo 10\n${R1}`, code: "PARSE_START", how: "Todavía no se lee. Usa «Inicio: AM» y escribe todos los puntos de la V1.", fix: `Inicio: AM\n${R1}`, fixProduced: 6 },
+  { id: "ovalo", title: "Inicio en óvalo", bad: `Inicio: óvalo 10\n${R1}`, code: "PARSE_START", how: "Todavía no se lee. Puedes aproximarlo con «Inicio: AM» y la V1 con los mismos puntos, pero la base se dibujará redonda, no ovalada. Es un supuesto: revisa la forma al tejer la muestra.", fix: `Inicio: AM\n${R1}\n> Base ovalada aproximada con anillo mágico.`, fixProduced: 6 },
   { id: "construccion", title: "Construcción desconocida", bad: `Construcción: redonda\n${R1}`, code: "PARSE_CONSTRUCTION", how: "Usa espiral, cerrada o hileras.", fix: `Construcción: espiral\n${R1}`, fixProduced: 6 },
   { id: "cantidad-letras", title: "Cantidad de la parte con letras", bad: `Cantidad: dos\n${R1}`, code: "PARSE_COPIES", how: "Escribe el número: «Cantidad: 2».", fix: `Cantidad: 2\n${R1}`, fixProduced: 6 },
   { id: "nota-suelta", title: "Nota antes de la primera vuelta", bad: `> Usa un marcador\n${R1}`, code: "PARSE_NOTE", how: "Una nota con «>» va debajo de una vuelta o del cierre.", fix: `${R1}\n> Usa un marcador`, fixProduced: 6 },
   { id: "sin-vueltas", title: "Parte sin vueltas", bad: "Parte: Oreja", code: "PARSE_NO_ROUNDS", how: "Escribe al menos la V1.", fix: `Parte: Oreja\n${R1}`, fixProduced: 6 },
+  { id: "varias-partes", title: "Más de una línea «Parte:» en el mismo texto", bad: `Parte: Oreja\n${R1}\nParte: Ala\n${R1}`, code: "PARSE_MULTIPLE_PARTS", how: "Cada parte tiene su propio texto: usa «Nueva parte» para agregar otra. Si las dejas juntas, se usa el nombre de la última.", fix: `Parte: Ala\n${R1}`, fixProduced: 6 },
+  { id: "ss-en-us", title: "«ss» (UK) con la cuenta en EE. UU.", bad: `${R12}\nV3: 10 pb, 2 ss (12)`, code: "PARSE_UNKNOWN_STITCH", how: "El punto deslizado es «pd» (en US, «sl st»; «ss» es de UK).", fix: `${R12}\nV3: 10 pb, 2 pd (12)`, fixProduced: 12 },
+  { id: "miss-en-us", title: "«miss» (UK) con la cuenta en EE. UU.", bad: `${R12}\nV3: 10 pb, 2 miss (10)`, code: "PARSE_UNKNOWN_STITCH", how: "Para saltar un punto usa «saltar» (en US, «sk»; «miss» es de UK).", fix: `${R12}\nV3: 10 pb, 2 saltar (10)`, fixProduced: 10 },
+  { id: "slst-en-uk", title: "«sl st» (US) con la cuenta en UK", bad: `${R12}\nV3: 10 pb, 2 sl st (12)`, code: "PARSE_UNKNOWN_STITCH", mode: "es-uk", how: "En UK el punto deslizado es «ss»; también vale «pd».", fix: `${R12}\nV3: 10 pb, 2 pd (12)`, fixProduced: 12 },
   { id: "conteo-no-cuadra", title: "El conteo declarado no cuadra", bad: `${R1}\nV2: aum x6 (13)`, code: "ROUND_COUNT_MISMATCH", how: "Corrige el número entre paréntesis o las instrucciones.", fix: R12, fixProduced: 12 },
   { id: "puntos-no-cuadran", title: "No se trabaja sobre los puntos que dejó la vuelta anterior", bad: `${R1}\nV2: 10 pb (10)`, code: "ROUND_CONSUMPTION_MISMATCH", how: "La vuelta debe usar tantos puntos como dejó la anterior (6). Revisa si faltan o sobran puntos.", fix: `${R1}\nV2: 6 pb (6)`, fixProduced: 6 },
   { id: "numeracion", title: "Vueltas que saltan un número", bad: `${R1}\nV3: 6 pb (6)`, code: "ROUND_NUMBERING", how: "Numera 1, 2, 3… sin saltar.", fix: `${R1}\nV2: 6 pb (6)`, fixProduced: 6 },
   { id: "rango-cambia", title: "Rango que aumenta o disminuye", bad: `${R1}\nV2-3: aum x6 (12)`, code: "ROUND_RANGE_CHANGES", how: "Un rango debe mantener el conteo. Escribe cada vuelta por separado.", fix: `${R1}\n${R2}\nV3: aum x12 (24)`, fixProduced: 24 },
   { id: "lana-desconocida", title: "Lana que no existe", bad: `${R1}\nV2: @Z, aum x6 (12)`, code: "COLOR_UNKNOWN_YARN", how: "Usa una lana de la lista (A, B…) o agrégala en el panel de lanas.", fix: `${R1}\nV2: @B, aum x6 (12)`, fixProduced: 12 },
+];
+
+/**
+ * «No se acepta, escríbelo así»: lo que una tejedora escribiría de forma natural y el editor no entiende (o entiende
+ * distinto). Cada fila se prueba: lo que se escribe da de verdad un error o un aviso con ese código, y la corrección es válida.
+ */
+export const NOT_ACCEPTED: ErrorExample[] = [
+  { id: "na-en-cada-punto", title: "«pb en cada punto»", bad: `${R1}\nV2: pb en cada punto (6)`, code: "PARSE_UNKNOWN_STITCH", how: "Escribe la cantidad: tantos puntos como tenga la vuelta anterior.", fix: `${R1}\nV2: 6 pb (6)`, fixProduced: 6 },
+  { id: "na-juntos", title: "«2 pb juntos»", bad: `${R12}\nV3: 2 pb juntos x6`, code: "PARSE_UNKNOWN_STITCH", how: "Una disminución en punto bajo es «dism» (usa 2 puntos y deja 1).", fix: `${R12}\nV3: dism x6 (6)`, fixProduced: 6 },
+  { id: "na-pb2tog", title: "«pb2tog»", bad: `${R12}\nV3: pb2tog x6`, code: "PARSE_UNKNOWN_STITCH", how: "Usa «dism». En terminología US también se lee «sc2tog».", fix: `${R12}\nV3: dism x6 (6)`, fixProduced: 6 },
+  { id: "na-parentesis", title: "Paréntesis para repetir: «(pb, aum) x 6»", bad: `${R12}\nV3: (pb, aum) x 6`, code: "PARSE_UNKNOWN_STITCH", how: "Los grupos van entre corchetes. Los paréntesis son solo para el conteo final.", fix: `${R12}\nV3: [pb, aum] x6 (18)`, fixProduced: 18 },
+  { id: "na-asteriscos", title: "«*pb, aum* repetir 6 veces»", bad: `${R12}\nV3: *pb, aum* repetir 6 veces`, code: "PARSE_UNKNOWN_STITCH", how: "Encierra lo que se repite entre corchetes y escribe «x6» o «6 veces» después.", fix: `${R12}\nV3: [pb, aum] 6 veces (18)`, fixProduced: 18 },
+  { id: "na-cad-girar", title: "«cad 1 y girar»", bad: `Inicio: cad 7\nConstrucción: hileras\nH1: 6 pb (6)\nH2: cad 1 y girar, 6 pb (6)`, code: "PARSE_UNKNOWN_STITCH", how: "La cadeneta para girar no se escribe como punto ni se cuenta. Anótala en una nota con «>».", fix: `Inicio: cad 7\nConstrucción: hileras\nH1: 6 pb (6)\nH2: 6 pb (6)\n> Cad 1 y girar.`, fixProduced: 6 },
+  { id: "na-pd-unir", title: "«pd para unir»", bad: `Inicio: cad 6\nConstrucción: cerrada\nV1: 6 pb (6)\nV2: 6 pb, pd (6)`, code: "ROUND_COUNT_MISMATCH", how: "El pd de unión no se escribe como punto: no cuenta. Anótalo en una nota con «>».", fix: `Inicio: cad 6\nConstrucción: cerrada\nV1: 6 pb (6)\nV2: 6 pb (6)\n> Une con un pd en el primer punto.`, fixProduced: 6 },
+  { id: "na-hebra-larga", title: "«pb en la hebra trasera»", bad: `${R12}\nV3: 12 pb en la hebra trasera (12)`, code: "PARSE_UNKNOWN_STITCH", how: "Escribe la hebra pegada al punto: «pb ht» o «pb hebra trasera».", fix: `${R12}\nV3: 12 pb ht (12)`, fixProduced: 12 },
+  { id: "na-pegado-6pb", title: "«6pb» pegado", bad: "V1: 6pb en AM (6)", code: "PARSE_UNKNOWN_STITCH", how: "Separa la cantidad del punto con un espacio.", fix: R1, fixProduced: 6 },
+  { id: "na-pegado-pb2", title: "«pb2» pegado", bad: `${R1}\nV2: pb2, aum x2 (6)`, code: "PARSE_UNKNOWN_STITCH", how: "Separa con un espacio: «pb 2» o «2 pb».", fix: `${R1}\nV2: 2 pb, aum x4 (10)`, fixProduced: 10 },
+  { id: "na-conteo-pb", title: "«(12 pb)» como conteo", bad: `${R1}\nV2: aum x6 (12 pb)`, code: "PARSE_UNKNOWN_STITCH", how: "El conteo final es un número, con «pts» o «puntos» si quieres: «(12)» o «(12 puntos)».", fix: `${R1}\nV2: aum x6 (12 puntos)`, fixProduced: 12 },
+  { id: "na-mismo-punto", title: "«3 pb en el mismo punto»", bad: `${R1}\nV2: 3 pb en el mismo punto`, code: "PARSE_UNKNOWN_STITCH", how: "Tres puntos bajos en un punto es «aum3». Con «aum3 x6» son 6 aumentos triples.", fix: `${R1}\nV2: aum3 x6 (18)`, fixProduced: 18 },
+  { id: "na-aum-doble", title: "«aum doble»", bad: `${R1}\nV2: aum doble x6`, code: "PARSE_UNKNOWN_STITCH", how: "Un aumento ya son 2 puntos en el mismo punto. Para 3, «aum3».", fix: `${R1}\nV2: aum x6 (12)`, fixProduced: 12 },
+  { id: "na-pa-dism", title: "«pa dism» o «2 pa juntos»", bad: `${R12}\nV3: [pa dism] x4`, code: "PARSE_UNKNOWN_STITCH", how: "En esta versión «dism» y «aum» existen solo en punto bajo. Escríbela con «dism» y anota en una nota que es en punto alto.", fix: `${R12}\nV3: [pb, dism] x4 (8)\n> La disminución va en punto alto (2 pa juntos).`, fixProduced: 8 },
+  { id: "na-ovalo", title: "«Inicio: óvalo 6»", bad: `Inicio: óvalo 6\n${R1}`, code: "PARSE_START", how: "Todavía no se lee. Puedes aproximarlo con «Inicio: AM» y la V1 con los mismos puntos, pero la base se dibujará redonda. Es un supuesto: revisa la forma al tejer la muestra.", fix: `Inicio: AM\n${R1}\n> Base ovalada aproximada con anillo mágico.`, fixProduced: 6 },
+  { id: "na-arco", title: "Arco de cadeneta: «arco de 3 cad»", bad: `${R12}\nV3: 9 pb, arco de 3 cad`, code: "PARSE_UNKNOWN_STITCH", how: "No hay arcos. Escribe los puntos que se saltan («3 saltar») y las cadenetas («3 cad»): cada cadeneta cuenta como un punto de la vuelta siguiente. Anota el arco en una nota.", fix: `${R12}\nV3: 9 pb, 3 saltar, 3 cad (12)\n> Las 3 cad forman un arco.`, fixProduced: 12 },
 ];
 
 // ---------------------------------------------------------------- límites
@@ -678,7 +710,7 @@ export function variantsOf(ex: SyntaxExample): string[] {
 /** Mensaje del lector o del validador para un texto con error. `null` si no hay ninguno con ese código. */
 export function errorMessageOf(ex: ErrorExample): string | null {
   const a = analyze(ex.bad, ex.mode ?? "es-us");
-  const all = [...a.parseIssues, ...a.issues];
+  const all = [...a.parseIssues, ...a.parseWarnings, ...a.issues];
   return all.find((i) => i.code === ex.code)?.message ?? null;
 }
 

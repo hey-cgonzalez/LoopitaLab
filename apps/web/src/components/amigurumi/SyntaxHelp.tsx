@@ -4,6 +4,7 @@ import type { Dialect } from "@loopitalab/pattern-core";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ERROR_EXAMPLES,
+  NOT_ACCEPTED,
   LIMIT_ROWS,
   SYNTAX_CATEGORIES,
   errorHaystack,
@@ -210,6 +211,24 @@ export function SyntaxHelp({ dialect, canInsert, focusSearch, onInsert, onClose 
         ),
       });
     }
+    const notAccepted = NOT_ACCEPTED.filter((e) => matchesQuery(T.noAceptaTitulo, query) || matchesQuery(errorHaystack(e), query));
+    if (notAccepted.length > 0) {
+      out.push({
+        id: "no-se-acepta",
+        title: T.noAceptaTitulo,
+        count: notAccepted.length,
+        body: (
+          <>
+            <p className="text-sm text-tinta-suave">{T.noAceptaIntro}</p>
+            <ul className="grid gap-3">
+              {notAccepted.map((e) => (
+                <ErrorCard key={e.id} ex={e} dialect={dialect} />
+              ))}
+            </ul>
+          </>
+        ),
+      });
+    }
     const limitText = LIMIT_ROWS.map((r) => r.label).join(" ");
     if (matchesQuery(`${T.limitesTitulo} ${limitText}`, query)) {
       out.push({ id: "limites", title: T.limitesTitulo, count: 1, body: <LimitsTable /> });
@@ -359,7 +378,7 @@ function ExampleCard({ ex, dialect, canInsert, onInsert }: { ex: SyntaxExample; 
 
 function ErrorCard({ ex, dialect }: { ex: ErrorExample; dialect: Dialect }) {
   const message = useMemo(() => errorMessageOf(ex), [ex]);
-  const scope = ex.mode === "es-uk" && dialect !== "uk" ? T.soloUk : ex.id === "htr-en-us" && dialect === "uk" ? T.soloUs : null;
+  const scope = ex.mode === "es-uk" && dialect !== "uk" ? T.soloUk : (ex.id === "htr-en-us" || ex.id === "ss-en-us" || ex.id === "miss-en-us") && dialect === "uk" ? T.soloUs : null;
   return (
     <li className="grid gap-1.5 rounded-lg border-l-4 border-error pl-2" data-testid="syntax-help-error" data-error={ex.id} data-code={ex.code}>
       <h3 className="text-sm font-bold">{ex.title}</h3>
@@ -408,6 +427,9 @@ function AbbreviationTable({ dialect }: { dialect: Dialect }) {
   return (
     <div className="grid gap-2">
       <p className="text-sm text-tinta-suave">{T.tablaIntro}</p>
+      <p className="rounded-lg border-l-4 border-mostaza bg-fondo px-2 py-1.5 text-sm font-bold" data-testid="syntax-help-ojo">
+        {T.tablaOjo}
+      </p>
       <div tabIndex={0} role="group" aria-label={T.tablaTitulo} className="overflow-x-auto" data-testid="syntax-help-table">
         <table className="w-full min-w-[34rem] border-collapse text-sm">
           <thead>

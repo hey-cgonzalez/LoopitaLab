@@ -206,6 +206,24 @@ test.describe("Ayuda de sintaxis (escritorio)", () => {
     await expect(help(page).locator('[data-error="remate"]')).toContainText("Encabezado «Remate» desconocido".replace(/«|»/g, '"'));
   });
 
+  test("«No se acepta» muestra el mensaje real y el aviso de varias partes sale en el editor y en la ayuda", async ({ page }) => {
+    await open(page);
+    await toggle(page).click();
+    await search(page).fill("arco de cadeneta");
+    const row = help(page).locator('[data-error="na-arco"]');
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("No reconozco el punto");
+    await search(page).fill("PARSE_MULTIPLE_PARTS");
+    await expect(help(page).locator('[data-error="varias-partes"]')).toContainText("más de una línea");
+    // En el editor, el mismo aviso aparece ubicado en su línea.
+    await caretToEnd(page);
+    await page.keyboard.type("\nParte: Otra");
+    const warn = page.getByTestId("read-warning");
+    await expect(warn).toHaveAttribute("data-code", "PARSE_MULTIPLE_PARTS");
+    await expect(warn).toContainText("Línea 6");
+    await expect(page.locator('[data-testid=text-gutter] [data-line="6"]')).toHaveAttribute("data-marker", "warning");
+  });
+
   test("la tabla de abreviaturas marca la terminología de la cuenta", async ({ page }) => {
     await page.goto("/dev/amigurumi?dialecto=uk");
     await expect(partText(page)).toBeVisible();
@@ -216,6 +234,7 @@ test.describe("Ayuda de sintaxis (escritorio)", () => {
     await expect(table.getByRole("columnheader", { name: /Reino Unido/ })).toContainText("en tu cuenta");
     await expect(table.locator('[data-stitch="sc"]')).toContainText("pb");
     await expect(table.locator('[data-stitch="sc"]')).toContainText("dc");
+    await expect(page.getByTestId("syntax-help-ojo")).toContainText("«dc» es punto alto en EE. UU.");
   });
 
   test("con la pestaña Bloques, la ayuda se lee pero no ofrece Insertar", async ({ page }) => {

@@ -7,6 +7,7 @@ import { LIMITS, lookupLoop, lookupStitch, parsePart, parseRound, stitchAliases,
 import { describe, expect, it } from "vitest";
 import {
   ERROR_EXAMPLES,
+  NOT_ACCEPTED,
   LIMIT_ROWS,
   SYNTAX_CATEGORIES,
   analyze,
@@ -97,11 +98,16 @@ describe("ayuda de sintaxis: ejemplos con el lector y el validador reales", () =
   });
 });
 
-describe("ayuda de sintaxis: errores frecuentes", () => {
-  for (const ex of ERROR_EXAMPLES) {
+describe("ayuda de sintaxis: errores frecuentes y lo que no se acepta", () => {
+  it("las filas de «No se acepta» y los errores no se repiten", () => {
+    const ids = [...ERROR_EXAMPLES, ...NOT_ACCEPTED].map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(NOT_ACCEPTED.length).toBeGreaterThanOrEqual(15);
+  });
+  for (const ex of [...ERROR_EXAMPLES, ...NOT_ACCEPTED]) {
     it(`${ex.id}: da ${ex.code} y la corrección es válida`, () => {
       const bad = analyze(ex.bad, ex.mode);
-      const codes = [...bad.parseIssues, ...bad.issues].map((i) => i.code);
+      const codes = [...bad.parseIssues, ...bad.parseWarnings, ...bad.issues].map((i) => i.code);
       expect(codes, ex.bad).toContain(ex.code);
       expect(errorMessageOf(ex)).toEqual(expect.any(String));
       const fix = analyze(ex.fix, ex.mode);
@@ -110,6 +116,16 @@ describe("ayuda de sintaxis: errores frecuentes", () => {
       expect(fix.produced).toBe(ex.fixProduced);
     });
   }
+});
+
+describe("ayuda de sintaxis: mensajes reales del núcleo", () => {
+  it("el aviso de varias partes y las pistas del otro dialecto salen del lector", () => {
+    const find = (id: string) => [...ERROR_EXAMPLES, ...NOT_ACCEPTED].find((e) => e.id === id)!;
+    expect(errorMessageOf(find("varias-partes"))).toMatch(/más de una línea «Parte:»/);
+    expect(errorMessageOf(find("ss-en-us"))).toMatch(/ss es UK/);
+    expect(errorMessageOf(find("miss-en-us"))).toMatch(/miss es UK/);
+    expect(errorMessageOf(find("slst-en-uk"))).toMatch(/sl st es US/);
+  });
 });
 
 describe("ayuda de sintaxis: tablas", () => {
