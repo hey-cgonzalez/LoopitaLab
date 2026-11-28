@@ -8,6 +8,7 @@
  * `experto-tejido`. Ninguno cambia el documento ni lo que se puede guardar.
  */
 import { LIMITS, RECOMMENDED_WRITTEN_LIMITS } from "@loopitalab/pattern-core";
+import { RIM_YARN_TO_STITCH_RATIO } from "../rim.ts";
 
 // ---------------------------------------------------------------- Rendimiento (sección 6 y 6c)
 
@@ -63,14 +64,138 @@ export const FIBER_HALO_FRESNEL_POWER = 3;
 
 /** Intensidad base del mapa de normales del punto en `"relief"`. */
 export const RELIEF_NORMAL_SCALE = 0.9;
-/** Lado de la textura procedural del punto, en texeles (sin archivos de imagen). */
-export const STITCH_NORMAL_MAP_SIZE = 64;
+/**
+ * Lado de las texturas procedurales del punto (mapa de normales y campo de alturas y cavidad), en texeles, sin archivos
+ * de imagen (R3; antes 64). Generarlas cuesta del orden de decenas de ms la primera vez y se guardan en memoria por
+ * tamaño y deriva (`stitchFieldTextures`): un segundo visor no las rehace (medición en el README, "Relieve").
+ */
+export const STITCH_NORMAL_MAP_SIZE = 256;
 /** Oscurecimiento de la línea de borde de una vuelta en hebra delantera o trasera (C-7), solo en `"relief"`. */
 export const LOOP_EDGE_SHADE = 0.35;
 /** Fracción del alto del punto (desde abajo) que ocupa esa línea de borde. */
 export const LOOP_EDGE_WIDTH = 0.14;
 /** Luz propia (lineal) de los puntos resaltados (selección, vuelta actual del modo tejiendo). */
 export const HIGHLIGHT_EMISSIVE: readonly [number, number, number] = [0.22, 0.16, 0.02];
+
+// ---------------------------------------------------------------- Relieve del punto bajo por el derecho (R3)
+//
+// `docs/referencia-pb-3d.md` §1.2 y §1.4. Coordenadas del punto: u de 0 a 1 a lo ancho (0 = borde izquierdo visto de
+// frente), v de 0 a 1 a lo alto (0 = base). H es la altura normalizada (0 = fondo; 1 = cresta más alta posible). No hay
+// medidas publicadas: **todas las cifras de esta sección son supuestos**, cada una con la pregunta de la sección 5 de la
+// referencia que la valida. Ninguna cambia el documento ni la malla: solo las texturas y el sombreador de `"relief"`.
+
+/** Alto de la vuelta / ancho del punto con que se dibuja el relieve (h/w; la referencia propone 0,9 entre 0,83 y 0,95). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 1). */
+export const PB_ASPECT_H_OVER_W = 0.9;
+/** E0, fondo entre hebras: H. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_FLOOR_H = 0.1;
+/** E1, hebra izquierda de la V: eje de abajo (u, v). E2 es su espejo (1 − u). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_LEG_BOTTOM: readonly [number, number] = [0.43, 0.1];
+/** E1, hebra izquierda de la V: eje de arriba (u, v). Con h/w = 0,9 queda inclinada ≈ 16,5° de la vertical, abierta hacia arriba. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_LEG_TOP: readonly [number, number] = [0.27, 0.7];
+/**
+ * E1 y E2: ancho de la pata abajo (en el vértice), en anchos de punto. La pata se ensancha linealmente hacia arriba: en
+ * un amigurumi apretado la tela se ve densa, las V llenan el punto y se tocan con las vecinas. Supuesto, validar con
+ * fotos (referencia-pb-3d §5, preguntas 3 y 4).
+ */
+export const PB_LEG_WIDTH_BOTTOM = 0.36;
+/** E1 y E2: ancho de la pata arriba; casi toca a la del punto vecino (quedan a 0,08). Supuesto, validar con fotos (referencia-pb-3d §5, preguntas 3 y 4). */
+export const PB_LEG_WIDTH_TOP = 0.46;
+/** E1 y E2: H de la cresta. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_LEG_H = 0.75;
+/** E2v, vértice donde se juntan las dos hebras: centro (u, v). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_VERTEX_CENTER: readonly [number, number] = [0.5, 0.1];
+/** E2v: H de la cresta. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_VERTEX_H = 0.7;
+/** E2v: radio del domo, en anchos de punto (la referencia no lo da). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_VERTEX_RADIUS = 0.2;
+/** E3, fila de lazadas del tope: centro en v. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_TOP_LOOPS_V = 0.88;
+/** E3: semialto en v (de 0,71 a 1,05: monta sobre la base de la vuelta siguiente). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_TOP_LOOPS_HALF = 0.17;
+/**
+ * E3: inclinación de cada uno de sus dos lóbulos de media anchura respecto de la horizontal, en grados. El lóbulo
+ * izquierdo sube hacia el centro del punto y el derecho baja (el signo tampoco tiene fuente). Supuesto, validar con fotos
+ * (referencia-pb-3d §5, pregunta 3).
+ */
+export const PB_TOP_LOOPS_TILT_DEG = 6;
+/** E3: H de la cresta (el más incierto: subir a 0,8 si las fotos muestran la fila muy marcada). Las patas montan sobre E3 (se toma el máximo). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_TOP_LOOPS_H = 0.6;
+/** E4, surco entre las dos hebras: rango en v. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_GROOVE_V: readonly [number, number] = [0.2, 0.62];
+/** E4: ancho del surco, en anchos de punto. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_GROOVE_WIDTH = 0.06;
+/** E4: H del fondo del surco. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_GROOVE_H = 0.3;
+/**
+ * Diámetro de la hebra / ancho del punto con que se convierte H en profundidad real (H × d) para las normales y el
+ * parallax. Es el del borde de R2 (`RIM_YARN_TO_STITCH_RATIO`, 0,35). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4).
+ */
+export const PB_YARN_TO_STITCH_RATIO: number = RIM_YARN_TO_STITCH_RATIO;
+/**
+ * Cuánto de la pendiente real (H × d) llega al mapa de normales. Con 1 (la pendiente física) las hebras se leían como
+ * crestas de plástico duro en las capturas de `/dev/visor-3d`: la lana es blanda y el borde de la hebra se aplana. Valor
+ * inicial, calibrar en R4 contra las fotos (referencia-pb-3d §5, pregunta 3).
+ */
+export const PB_NORMAL_SLOPE = 0.45;
+
+/** Cabos (plies) de cada hebra: estrías finas a lo largo del eje de la hebra. Cuántos se ven. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4). */
+export const PLY_COUNT = 4;
+/** Profundidad de la estría entre cabos, en fracción de la altura de la hebra sobre el fondo. Baja amplitud. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4). */
+export const PLY_DEPTH = 0.1;
+/**
+ * Ángulo de torsión de los cabos respecto del eje de la hebra, en grados: las estrías cruzan la hebra en diagonal
+ * (hélice), s' = s + a lo largo × tan(PLY_LAY_DEG) / r. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4).
+ */
+export const PLY_LAY_DEG = 25;
+
+/**
+ * Cavidad: cuánto oscurece la oclusión derivada del campo de alturas la luz **indirecta** (el entorno), como
+ * `aoMapIntensity` de `three`: la difusa y, por `computeSpecularOcclusion`, también el reflejo del entorno. No toca la luz directa. Igual en el material extendido y en el base, así que no rompe
+ * "neutro = base". Valor inicial, calibrar en R4.
+ */
+export const CAVITY_OCCLUSION_INTENSITY = 0.5;
+/** Radio, en anchos de punto, del promedio local con que se mide la cavidad (cuánto más bajo está un texel que su entorno). Valor inicial, calibrar en R4. */
+export const CAVITY_RADIUS = 0.1;
+/** Ganancia de la cavidad local (diferencia con el promedio, en H). Valor inicial, calibrar en R4. */
+export const CAVITY_GAIN = 2.5;
+/** Peso de la profundidad absoluta (lo que está cerca del fondo E0 queda en sombra). Valor inicial, calibrar en R4. */
+export const CAVITY_DEPTH_WEIGHT = 0.4;
+
+/**
+ * Variación por punto (atributo `seed`): amplitud del tono (± fracción del color). Supuesto, validar con fotos
+ * (referencia-pb-3d §5, pregunta 3).
+ */
+export const STITCH_SEED_TONE = 0.035;
+/** Variación por punto: amplitud de la rugosidad (±). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const STITCH_SEED_ROUGHNESS = 0.05;
+/** Variación por punto: corrimiento del relieve a lo ancho (± fracción del punto), solo en `"relief"`. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const STITCH_SEED_PHASE = 0.03;
+/**
+ * La variación por punto y el parallax son parte del **aspecto por fibra**: escalan con
+ * `smoothstep(0, FIBER_PRESENCE_RAMP, max(halo, brillo, definición))`. Con un aspecto neutro ("Colores planos" o fibra
+ * desconocida) valen 0 y el material extendido sigue dando los píxeles del base (CA4-V8). Valor inicial, calibrar en R4.
+ */
+export const FIBER_PRESENCE_RAMP = 0.25;
+
+/**
+ * Deriva de la espiral (referencia-pb-3d §2): inclinación de las columnas, en puntos por vuelta. **Sin signo con fuente**:
+ * vale 0 (no se dibuja deriva) hasta tener la foto. La infraestructura existe (`spiralLean`: espejo para zurdas y para
+ * una pieza tejida del revés; cizalle u' = u + lean × (v − 0,5) del relieve). Supuesto, validar con fotos
+ * (referencia-pb-3d §5, pregunta 2).
+ */
+export const SPIRAL_LEAN_STITCHES_PER_ROUND = 0;
+
+/**
+ * Parallax (offset mapping con oclusión, pocos pasos) solo en `"relief"`: el relieve se desplaza con el ángulo de vista
+ * según el campo de alturas. `false` lo apaga sin cambiar el resto. Medición en el README ("Relieve").
+ */
+export const PARALLAX_ENABLED = true;
+/** Pasos del parallax (búsqueda lineal más interpolación entre los dos últimos). Valor inicial, calibrar en R7. */
+export const PARALLAX_STEPS = 2;
+/** Desplazamiento máximo del parallax, en fracción del punto (acota la vista rasante). Valor inicial, calibrar en R4. */
+export const PARALLAX_MAX_OFFSET = 0.12;
+/** Profundidad del parallax respecto de la real ((cresta − fondo) × d). Valor inicial, calibrar en R4. */
+export const PARALLAX_DEPTH_SCALE = 0.6;
 
 /** Claves de caché de programa explícitas, una por nivel de detalle (enmienda V-2). */
 export const PROGRAM_CACHE_KEYS = Object.freeze({ relief: "loopita-fiber-relief", smooth: "loopita-fiber-smooth" } as const);

@@ -97,6 +97,8 @@ export interface RimBuffers {
   uvs: Float32Array;
   yarn: Uint8Array;
   loop: Uint8Array;
+  /** Semilla por vértice (R3): el borde lleva la de su punto. */
+  seed: Uint8Array;
   indices: Uint32Array;
   faceStitch: Uint32Array;
 }
@@ -195,6 +197,8 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
   const P = b.positions;
   const Nm = b.normals;
   const UV = b.uvs;
+  /** Semilla del punto cuyo tubo se escribe (R3): la del vértice de tope del punto. */
+  let sd = 0;
   const putVertex = (px: number, py: number, pz: number, nx: number, ny: number, nz: number, uu: number, vv: number, y: number, lp: number): number => {
     const k3 = v * 3;
     P[k3] = px;
@@ -207,6 +211,7 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
     UV[v * 2 + 1] = vv;
     b.yarn[v] = y;
     b.loop[v] = lp;
+    b.seed[v] = sd;
     return v++;
   };
   const tri = (a: number, c: number, e: number, stitch: number) => {
@@ -348,6 +353,7 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
       const g = geo[i]!;
       const y = b.yarn[piece.base + piece.bp]!;
       const lp = b.loop[piece.base + piece.bp]!;
+      sd = b.seed[piece.base + piece.bp]!;
       for (let k = 0; k < S; k++) {
         // Los extremos usan el marco compartido del límite (con la u de este punto); los del medio, uno propio.
         if (k === 0) rows[k] = putSection(bounds[i]!, piece.u0, y, lp);
@@ -382,7 +388,9 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
       // el sentido para que la tapa mire hacia afuera (el orden de los triángulos supone m × n = t).
       const startS = flip(bounds[0]!);
       const endS = flip(bounds[n]!);
+      sd = b.seed[firstPiece.base + firstPiece.bp]!;
       putCap(startS, -1, b.yarn[firstPiece.base + firstPiece.bp]!, b.loop[firstPiece.base + firstPiece.bp]!, firstPiece.stitch);
+      sd = b.seed[lastPiece.base + lastPiece.bp]!;
       putCap(endS, 1, b.yarn[lastPiece.base + lastPiece.bp]!, b.loop[lastPiece.base + lastPiece.bp]!, lastPiece.stitch);
     }
   }

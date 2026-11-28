@@ -443,8 +443,19 @@ describe("QA R2: escalón con limit a media vuelta y reuse desde mallas con limi
           const gap = dist(pos(lim, right[s]!), pos(lim, right[s - n]!));
           assert.ok(gap >= 0.5 * step, `punto ${s}: escalón ${gap} frente a una vuelta (${step})`);
         }
-        // El borde cubre cada punto vivo y, de la vuelta anterior, lo que sigue abierto; y sube hasta el tope del último.
+        // Regla de `buildPartMesh` (R2-3): un anillo demasiado chico o una vuelta muy fruncida (cuerda de un punto menor
+        // que el semigrosor del tubo) no lleva borde. Vale para la última vuelta igual que para la anterior: con
+        // SEED=100047 (meseta de 45 puntos de 0,83 cm en un anillo de unos 2 cm, `strain` ≈ 3) la cuerda es 0,28 y el
+        // semigrosor 0,29, y la propiedad exigía borde igual (error de la prueba, no de la malla).
+        const half = RIM_YARN_TO_STITCH_RATIO * metrics.stitchWidthCm;
+        const tooSmall = (r: number) => r * Math.cos(Math.PI / n) < RIM_MIN_APOTHEM_RATIO * half || 2 * r * Math.sin(Math.PI / n) < RIM_MIN_CHORD_RATIO * half;
         const [from, to] = rimTriangles(lim);
+        if (tooSmall(Math.min(rings[R]!.radiusCm, rings[R - 1]!.radiusCm))) {
+          assert.equal(to, from, "una vuelta muy fruncida o un anillo muy chico no lleva borde");
+          assert.equal(meshLayoutOf(full).stitchVertexCount, full.vertexCount, "tampoco en la pieza completa");
+          return;
+        }
+        // El borde cubre cada punto vivo y, de la vuelta anterior, lo que sigue abierto; y sube hasta el tope del último.
         assert.ok(to > from, "hay borde");
         const seen = new Set<number>();
         let nearLast = Infinity;
@@ -459,10 +470,7 @@ describe("QA R2: escalón con limit a media vuelta y reuse desde mallas con limi
         assert.ok(open.every((s) => s >= full.roundStart[R - 2]! + live - 1), "el tramo abierto es el de la vuelta anterior, después del punto vivo");
         // La vuelta anterior lleva su tramo abierto salvo que su anillo sea demasiado chico o fruncido para el tubo
         // (la misma regla que "cada punto de la última vuelta tiene su tramo de borde").
-        const half = RIM_YARN_TO_STITCH_RATIO * metrics.stitchWidthCm;
-        const rPrev = Math.min(rings[R - 1]!.radiusCm, rings[R - 2]!.radiusCm);
-        const prevSmall = rPrev * Math.cos(Math.PI / n) < RIM_MIN_APOTHEM_RATIO * half || 2 * rPrev * Math.sin(Math.PI / n) < RIM_MIN_CHORD_RATIO * half;
-        if (!prevSmall) {
+        if (!tooSmall(Math.min(rings[R - 1]!.radiusCm, rings[R - 2]!.radiusCm))) {
           assert.ok(open.length > 0, "la vuelta anterior lleva su tramo abierto");
           assert.ok(open.includes(full.roundStart[R - 1]! - 1), "el tramo abierto llega al final de la vuelta anterior");
         }

@@ -99,11 +99,12 @@ describe("atributos reservados (sección 5)", () => {
     assert.deepEqual((g.getAttribute("position").array as Float32Array).subarray(0, mesh.vertexCount * 3), mesh.positions);
     assert.deepEqual((g.getAttribute("yarn").array as Uint8Array).subarray(0, mesh.vertexCount), mesh.yarn);
     assert.deepEqual((g.getAttribute("loop").array as Uint8Array).subarray(0, mesh.vertexCount), mesh.loop);
+    assert.deepEqual((g.getAttribute("seed").array as Uint8Array).subarray(0, mesh.vertexCount), mesh.seed);
     assert.deepEqual((g.getIndex()!.array as Uint32Array).subarray(0, mesh.indexCount), mesh.indices);
     assert.deepEqual(g.drawRange, { start: 0, count: mesh.indexCount });
     const pos = g.getAttribute("position") as THREE.BufferAttribute;
     assert.deepEqual(pos.updateRanges, [{ start: 0, count: mesh.vertexCount * 3 }]);
-    assert.equal(b.lastUpload.attributes, 6);
+    assert.equal(b.lastUpload.attributes, 7, "posición, normal, uv, yarn, loop, seed (R3) e índice");
     assert.ok(g.boundingSphere && g.boundingSphere.radius > 0);
   });
 
@@ -255,9 +256,9 @@ describe("material (sección 6b; enmienda V-2)", () => {
     assert.equal(a.shader.vertexShader, b.shader.vertexShader);
   });
 
-  it("el relieve es procedural (sin archivos de imagen) y simétrico entre las dos patas de la V", () => {
+  it("el relieve es procedural (sin archivos de imagen) y simétrico entre las dos patas de la V (sin cabos: R3)", () => {
     const n = 16;
-    const h = stitchHeightField(n);
+    const h = stitchHeightField(n, { plies: 0 });
     assert.ok(h.every(Number.isFinite));
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) assert.ok(Math.abs(h[y * n + x]! - h[y * n + (n - 1 - x)]!) < 1e-6);
     const tex = createStitchNormalMap(n);
