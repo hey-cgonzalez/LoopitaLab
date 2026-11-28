@@ -100,8 +100,8 @@ describe("QA R3: caché del campo por proceso compartida entre renderers", () =>
     assert.notEqual(one.mat.normalMap, two.mat.normalMap, "cada visor tiene su DataTexture de normales");
     assert.notEqual(one.mat.aoMap, two.mat.aoMap, "cada visor tiene su DataTexture del campo");
     const shared = stitchFieldData(undefined, 0);
-    assert.equal(one.mat.normalMap!.image.data, shared.normals);
-    assert.equal(two.mat.aoMap!.image.data, shared.field);
+    assert.equal((one.mat.normalMap!.image as { data: Uint8Array }).data, shared.normals);
+    assert.equal((two.mat.aoMap!.image as { data: Uint8Array }).data, shared.field);
     let otherDisposed = false;
     two.mat.normalMap!.addEventListener("dispose", () => (otherDisposed = true));
     two.mat.aoMap!.addEventListener("dispose", () => (otherDisposed = true));
