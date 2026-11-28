@@ -1,6 +1,6 @@
 # Plan: visor 3D amigurumi con aspecto de lana real
 
-- Creado: 2026-11-19 · Estado al 2026-11-28: **R0 hecho (borrador para validar con fotos); R1 y R2 implementados y en revisión**
+- Creado: 2026-11-19 · Estado al 2026-11-28: **R0 hecho (borrador para validar con fotos); R1 y R2 implementados y en revisión; R3 implementado con supuestos, en revisión**
 - Agente principal: `visor-3d` (opus). Revisan `experto-tejido`, `catalogo-lanas`, `qa-tester` y `ux-accesibilidad`; `arquitecto` registra las enmiendas del ADR 0010.
 - Referencia de dominio: [`docs/referencia-pb-3d.md`](referencia-pb-3d.md).
 
@@ -11,7 +11,8 @@
 | R0. Referencia del pb | Borrador hecho (`docs/referencia-pb-3d.md`). Falta validarlo con fotos de la usuaria (lista en su sección 5) | `render-3d/r0-referencia` |
 | R1. Escena e iluminación | **Implementado, en revisión** (2026-11-28). QA en verde (18 E2E de WebGL). Enmiendas R1-1 a R1-13 en el ADR 0010, sección 6d; borrador en `docs/enmiendas/adr-0010-r1.md`. Queda abierta la tarea larga del PMREM en la carga (para R7) | `render-3d/r1-escena` (desde `main`) |
 | R2. Borde y remate | **Implementado, en revisión** (2026-11-28). QA en verde (17 E2E de WebGL). Enmiendas R2-1 a R2-11 en el ADR 0010 ("Enmiendas por R2"), con G7 redefinida; borrador en `docs/enmiendas/adr-0010-r2.md`. Supuestos por validar con fotos y dos decisiones de la usuaria pendientes (remate elegible y `side`) | `render-3d/r2-bordes` (desde `render-3d/r0-referencia`) |
-| R3 a R7 | Pendientes. R3 espera las fotos de R0 | — |
+| R3. Punto bajo convincente | **Implementado sin fotos, en revisión** (2026-11-28). Campo de alturas del pb (§1.2), cavidad, cabos, semilla por punto, parallax de 2 pasos solo en `relief` y la infraestructura de la deriva con 0 por defecto. Toda cifra de forma es un supuesto marcado con su pregunta de la referencia §5. 20 E2E de WebGL en verde; borrador en `docs/enmiendas/adr-0010-r3.md` (R3-1 a R3-12) | `render-3d/r3-pb` (desde `main` `fccdd11`) |
+| R4 a R7 | Pendientes | — |
 
 R1 y R2 pueden ir en paralelo (archivos distintos: R1 toca `three/renderer.ts`, `constants.ts` y `material.ts`; R2 toca `mesh.ts` y lo puro). Cada uno termina con `qa-tester` y con la enmienda del ADR 0010 que redacta `arquitecto`.
 
