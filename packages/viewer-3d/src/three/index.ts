@@ -42,10 +42,58 @@ export {
   SHADOW_MAP_SIZE,
   STITCH_NORMAL_MAP_SIZE,
   TONE_MAPPING,
+  // Relieve del pb (R3). Supuestos, validar con fotos (docs/referencia-pb-3d.md §5).
+  CAVITY_DEPTH_WEIGHT,
+  CAVITY_GAIN,
+  CAVITY_OCCLUSION_INTENSITY,
+  CAVITY_RADIUS,
+  FIBER_PRESENCE_RAMP,
+  PARALLAX_DEPTH_SCALE,
+  PARALLAX_ENABLED,
+  PARALLAX_MAX_OFFSET,
+  PARALLAX_STEPS,
+  PB_ASPECT_H_OVER_W,
+  PB_FLOOR_H,
+  PB_GROOVE_H,
+  PB_GROOVE_V,
+  PB_GROOVE_WIDTH,
+  PB_LEG_BOTTOM,
+  PB_LEG_H,
+  PB_LEG_TOP,
+  PB_LEG_WIDTH,
+  PB_NORMAL_SLOPE,
+  PB_TOP_LOOPS_H,
+  PB_TOP_LOOPS_HALF,
+  PB_TOP_LOOPS_TILT_DEG,
+  PB_TOP_LOOPS_V,
+  PB_VERTEX_CENTER,
+  PB_VERTEX_H,
+  PB_VERTEX_RADIUS,
+  PB_YARN_TO_STITCH_RATIO,
+  PLY_COUNT,
+  PLY_DEPTH,
+  SPIRAL_LEAN_STITCHES_PER_ROUND,
+  STITCH_SEED_PHASE,
+  STITCH_SEED_ROUGHNESS,
+  STITCH_SEED_TONE,
 } from "./constants.ts";
 export { ContactShadow } from "./contact-shadow.ts";
-export { createBaseMaterial, createFiberMaterial, createYarnTable, writeLooks, type FiberMaterial, type FiberUniforms, type YarnTable } from "./material.ts";
-export { createStitchNormalMap, normalsFromHeights, stitchHeightField } from "./normal-map.ts";
+export { PARALLAX_DEPTH, createBaseMaterial, createFiberMaterial, createYarnTable, writeLooks, type FiberMaterial, type FiberUniforms, type YarnTable } from "./material.ts";
+export {
+  STITCH_FIELD_MAX_H,
+  createStitchFieldMap,
+  createStitchNormalMap,
+  fieldBytes,
+  normalsFromHeights,
+  spiralLean,
+  stitchCavity,
+  stitchFieldData,
+  stitchHeightAt,
+  stitchHeightField,
+  type Handedness,
+  type StitchFieldData,
+  type StitchFieldOptions,
+} from "./normal-map.ts";
 export { PartBuffers, type UploadStats } from "./part-buffers.ts";
 export { contactShadowLayout, grownCapacity, meshStitches, stitchLocation, vertexRangeOfStitches, viewerMode, viewerPolicy, type ContactShadowLayout, type ViewerMode, type ViewerPolicy } from "./policy.ts";
 export {

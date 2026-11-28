@@ -41,7 +41,7 @@ export function genMetrics(r: Rng): ShapeMetrics {
   return shapeMetrics({ stitchesPer10cm: r.int(8, 30), rowsPer10cm: r.int(8, 36) }, { assumed: r.bool(0.3), gaugeStitch: r.pick(["sc", "sc", "hdc", "dc", "tr"] as const) });
 }
 
-const ARRAYS = ["positions", "normals", "uvs", "yarn", "loop", "indices", "faceStitch", "roundStart"] as const;
+const ARRAYS = ["positions", "normals", "uvs", "yarn", "loop", "seed", "indices", "faceStitch", "roundStart"] as const;
 
 /** Igualdad exacta de dos mallas (los mismos bytes). */
 export function assertMeshEqual(a: PartMesh, b: PartMesh, msg = ""): void {
@@ -60,7 +60,7 @@ export const stitchTriangles = (m: PartMesh): number => meshLayoutOf(m).stitchIn
  * diseño: el borde con volumen va después de los puntos y depende de dónde quedó abierta la pieza
  * (no es parte del prefijo), y en la vuelta del remate invisible de `b` los vértices de **tope** de
  * los puntos que bajan (desde `finishFrom`) pueden tener otra posición y otra normal (en `a` la
- * pieza está a medias y conserva el escalón). uv, lana, hebra, índices y `faceStitch` coinciden siempre.
+ * pieza está a medias y conserva el escalón). uv, lana, hebra, semilla (R3), índices y `faceStitch` coinciden siempre.
  */
 export function assertMeshPrefix(a: PartMesh, b: PartMesh, msg = ""): void {
   const la = meshLayoutOf(a);
@@ -71,6 +71,7 @@ export function assertMeshPrefix(a: PartMesh, b: PartMesh, msg = ""): void {
   assert.deepEqual(a.uvs.subarray(0, v * 2), b.uvs.subarray(0, v * 2), `${msg} uvs`);
   assert.deepEqual(a.yarn.subarray(0, v), b.yarn.subarray(0, v), `${msg} yarn`);
   assert.deepEqual(a.loop.subarray(0, v), b.loop.subarray(0, v), `${msg} loop`);
+  assert.deepEqual(a.seed.subarray(0, v), b.seed.subarray(0, v), `${msg} seed`);
   assert.deepEqual(a.indices.subarray(0, ix), b.indices.subarray(0, ix), `${msg} indices`);
   assert.deepEqual(a.faceStitch.subarray(0, ix / 3), b.faceStitch.subarray(0, ix / 3), `${msg} faceStitch`);
   // Primer vértice de los puntos que el remate de `b` bajó.

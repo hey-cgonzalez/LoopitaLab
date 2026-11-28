@@ -44,6 +44,34 @@ const hasStitch = (code: string): boolean => Object.hasOwn(STITCHES, code);
 
 const loopCode = (s: ExpandedStitch): number => (s.loop === "back" ? LOOP_BACK : s.loop === "front" ? LOOP_FRONT : LOOP_BOTH);
 
+// ------------------------------------------------------------------ semilla por punto (R3)
+
+/** FNV-1a de 32 bits de un texto (la `id` de la parte). */
+export function seedSalt(id: unknown): number {
+  const s = typeof id === "string" ? id : "";
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Semilla de un punto (0 a 255), determinista desde la sal de la parte (`seedSalt(part.id)`), la vuelta concreta
+ * (0-based) y el punto dentro de la vuelta (0-based). Regla de oro 1: sale solo del documento, sin azar ni reloj.
+ * Como no depende de cuántas vueltas hay después ni de la lana, vale igual en la malla parcial (G7), con `reuse`
+ * (G12) y después de recolorear.
+ */
+export function stitchSeed(salt: number, round: number, stitch: number): number {
+  let h = (salt ^ Math.imul(round + 1, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (stitch + 0x7f4a7c15), 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) & 255;
+}
+
 function yarnIndexer(yarnIds: readonly string[]): (id: string) => number {
   const map = new Map<string, number>();
   const ids = Array.isArray(yarnIds) ? yarnIds : [];
@@ -276,6 +304,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   const rg: RingGeometry | null = revolution ? revolutionGeometry(profile as Extract<PartProfile, { kind: "revolution" }>) : null;
   const pg: PanelGeometry | null = revolution ? null : panelGeometry(profile as Extract<PartProfile, { kind: "panel" }>);
   const yarnOf = yarnIndexer(yarnIds);
+  const salt = seedSalt(part?.id);
 
   // Remate invisible (R2): solo una pieza en espiral con todos sus puntos (sin `limit`, o con uno que llega al final).
   const stitchVertexCount = vCount;
@@ -387,7 +416,8 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   });
   const meta: MeshMeta = {
     kind: revolution ? "revolution" : "panel",
-    startKey: `${part?.construction}|${part?.start?.type}|${part?.start?.type === "chain" ? part.start.count : ""}`,
+    // La sal de la semilla va en la clave: con otra `id`, el prefijo no se copia (las semillas serían otras).
+    startKey: `${part?.construction}|${part?.start?.type}|${part?.start?.type === "chain" ? part.start.count : ""}|${salt}`,
     yarnKey: (Array.isArray(yarnIds) ? yarnIds : []).join("\u0000"),
     roundKeys,
     ringA: rg ? rg.r : pg!.width,
@@ -409,6 +439,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   const uvs = new Float32Array(vCount * 2);
   const yarn = new Uint8Array(vCount);
   const loop = new Uint8Array(vCount);
+  const seed = new Uint8Array(vCount);
   const indices = new Uint32Array(iCount);
   const faceStitch = new Uint32Array(iCount / 3);
 
@@ -430,6 +461,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
         uvs.set(src.uvs.subarray(0, v * 2));
         yarn.set(src.yarn.subarray(0, v));
         loop.set(src.loop.subarray(0, v));
+        seed.set(src.seed.subarray(0, v));
         indices.set(src.indices.subarray(0, ix));
         faceStitch.set(src.faceStitch.subarray(0, ix / 3));
       }
@@ -443,6 +475,8 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   const ringLast = rg ? rg.count - 1 : pg!.count - 1;
 
   const scratch: RingPoint = { r: 0, angle: 0, z: 0, nr: 0, nz: 0 };
+  /** Semilla del punto que se está escribiendo (todos sus vértices llevan la misma). */
+  let sd = 0;
   const putRing = (j: number, f: number, u: number, w: number, y: number, lp: number): number => {
     const k3 = v * 3;
     if (ringLast < 0) {
@@ -464,6 +498,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     uvs[v * 2 + 1] = w;
     yarn[v] = y;
     loop[v] = lp;
+    seed[v] = sd;
     return v++;
   };
 
@@ -483,6 +518,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     uvs[v * 2 + 1] = w;
     yarn[v] = y;
     loop[v] = lp;
+    seed[v] = sd;
     return v++;
   };
 
@@ -508,6 +544,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
         const tf0 = N > 0 ? (T + j) / N : 0;
         const tf1 = N > 0 ? (T + j + 1) / N : 0;
         const base = v;
+        sd = stitchSeed(salt, c, local);
         // Base: extremos y posiciones enteras intermedias.
         if (a <= 0) {
           const f = C > 0 ? lo / C : (tf0 + tf1) / 2;
@@ -577,7 +614,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   meta.reused = firstRound;
 
   // Borde con volumen, después de todos los puntos: lee los topes ya llenos (o copiados de `reuse`), así que nunca arrastra el borde viejo.
-  ({ v, ix } = writeRim({ positions, normals, uvs, yarn, loop, indices, faceStitch }, { v, ix }, rimPaths, { d: rimD, w: rimWidth, h: rimHeight }));
+  ({ v, ix } = writeRim({ positions, normals, uvs, yarn, loop, seed, indices, faceStitch }, { v, ix }, rimPaths, { d: rimD, w: rimWidth, h: rimHeight }));
 
   const mesh: PartMesh = {
     positions,
@@ -585,6 +622,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     uvs,
     yarn,
     loop,
+    seed,
     indices,
     faceStitch,
     roundStart,

@@ -19,13 +19,14 @@ import {
   CONTACT_SHADOW_IDLE_TIMEOUT_MS,
   CONTACT_SHADOW_SETTLE_MS,
   MAX_YARNS,
+  SPIRAL_LEAN_STITCHES_PER_ROUND,
   SHADOW_MAP_ENABLED,
   SHADOW_MAP_SIZE,
   TONE_MAPPING,
 } from "./constants.ts";
 import { ContactShadow } from "./contact-shadow.ts";
 import { createBaseMaterial, createFiberMaterial, createYarnTable, writeLooks, type FiberMaterial } from "./material.ts";
-import { createStitchNormalMap } from "./normal-map.ts";
+import { createStitchFieldMap, createStitchNormalMap, spiralLean, stitchFieldData, type Handedness } from "./normal-map.ts";
 import { PartBuffers } from "./part-buffers.ts";
 import { contactShadowLayout, meshStitches, stitchLocation, vertexRangeOfStitches, viewerPolicy, type ViewerPolicy } from "./policy.ts";
 
@@ -96,6 +97,8 @@ export interface RendererStats {
   /** Entorno puesto (`scene.environment` del visor) y sombra de contacto visible. */
   environment: boolean;
   contactShadow: boolean;
+  /** Tiempo de CPU con que se generaron las texturas del relieve del punto (R3; 0 si venían de la memoria). */
+  stitchFieldMs: number;
   /** Tiempo de CPU del último horneado de la sombra (ms, sin esperar a la GPU); 0 si no hubo. */
   lastContactShadowMs: number;
   /** Hay un horneado de la sombra programado para cuando el hilo esté libre (después de una edición). */
@@ -148,6 +151,11 @@ export interface ThreeRendererOptions {
    * debe cancelar de verdad: un programador que no cancela deja un horneado viejo sin forma de cancelarse.
    */
   scheduleIdle?: (fn: () => void) => () => void;
+  /**
+   * Mano con que se teje (R3; referencia-pb-3d §2): la zurda dibuja la deriva de la espiral en espejo. Por omisión,
+   * `"right"`. Hoy no cambia nada: `SPIRAL_LEAN_STITCHES_PER_ROUND` vale 0 hasta tener la foto del signo.
+   */
+  handedness?: Handedness;
 }
 
 interface PartEntry {
@@ -216,10 +224,14 @@ function createEnvironment(gl: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
 export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRenderer {
   const { gl, scene, camera, invalidate } = opts;
   const table = createYarnTable();
-  const normalMap = createStitchNormalMap();
-  const fiber: Record<Lod, FiberMaterial> = { relief: createFiberMaterial(table, "relief", normalMap), smooth: createFiberMaterial(table, "smooth", normalMap) };
+  // Relieve del pb (R3): normales y campo (cavidad y altura). Los datos se generan una vez por proceso (caché por tamaño y deriva).
+  const lean = spiralLean(SPIRAL_LEAN_STITCHES_PER_ROUND, { handedness: opts.handedness === "left" ? "left" : "right" });
+  const stitchFieldMs = stitchFieldData(undefined, lean).ms;
+  const normalMap = createStitchNormalMap(undefined, lean);
+  const fieldMap = createStitchFieldMap(undefined, lean);
+  const fiber: Record<Lod, FiberMaterial> = { relief: createFiberMaterial(table, "relief", normalMap, fieldMap), smooth: createFiberMaterial(table, "smooth", normalMap, fieldMap) };
   // Resaltado: mismos parámetros y misma clave de programa que `fiber` (comparten programa), otros uniformes.
-  const highlighted: Record<Lod, FiberMaterial> = { relief: createFiberMaterial(table, "relief", normalMap), smooth: createFiberMaterial(table, "smooth", normalMap) };
+  const highlighted: Record<Lod, FiberMaterial> = { relief: createFiberMaterial(table, "relief", normalMap, fieldMap), smooth: createFiberMaterial(table, "smooth", normalMap, fieldMap) };
   let base: Record<Lod, THREE.MeshStandardMaterial> | null = null;
 
   const root = new THREE.Group();
@@ -318,7 +330,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
   const materialFor = (partId: string, copy: number): THREE.Material => {
     const lod = policy.lod;
     if (variant === "base") {
-      base ??= { relief: createBaseMaterial("relief", normalMap, looks[0]?.hex ?? "#8C8C8C"), smooth: createBaseMaterial("smooth", normalMap, looks[0]?.hex ?? "#8C8C8C") };
+      base ??= { relief: createBaseMaterial("relief", normalMap, looks[0]?.hex ?? "#8C8C8C", fieldMap), smooth: createBaseMaterial("smooth", normalMap, looks[0]?.hex ?? "#8C8C8C", fieldMap) };
       return base[lod];
     }
     if (highlight && highlight.partId === partId && (highlight.copy === undefined || highlight.copy === copy)) return highlighted[lod];
@@ -426,6 +438,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       uvs: new Float32Array([0, 0, 1, 0, 0, 1]),
       yarn: new Uint8Array(3),
       loop: new Uint8Array(3),
+      seed: new Uint8Array(3),
       indices: new Uint32Array([0, 1, 2]),
       faceStitch: new Uint32Array(1),
       roundStart: new Uint32Array([0, 1]),
@@ -716,6 +729,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         textures: gl.info.memory.textures,
         environment: scene.environment === environment,
         contactShadow: contact.plane.visible,
+        stitchFieldMs,
         lastContactShadowMs,
         contactShadowPending: cancelScenery !== null,
       };
@@ -749,6 +763,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       contact.dispose();
       for (const m of [fiber.relief, fiber.smooth, highlighted.relief, highlighted.smooth, base?.relief, base?.smooth]) m?.dispose();
       normalMap.dispose();
+      fieldMap.dispose();
       key.dispose();
       fill.dispose();
       if (shadowMapOn) Object.assign(gl.shadowMap, previousShadowMap);

@@ -99,11 +99,12 @@ describe("atributos reservados (sección 5)", () => {
     assert.deepEqual((g.getAttribute("position").array as Float32Array).subarray(0, mesh.vertexCount * 3), mesh.positions);
     assert.deepEqual((g.getAttribute("yarn").array as Uint8Array).subarray(0, mesh.vertexCount), mesh.yarn);
     assert.deepEqual((g.getAttribute("loop").array as Uint8Array).subarray(0, mesh.vertexCount), mesh.loop);
+    assert.deepEqual((g.getAttribute("seed").array as Uint8Array).subarray(0, mesh.vertexCount), mesh.seed);
     assert.deepEqual((g.getIndex()!.array as Uint32Array).subarray(0, mesh.indexCount), mesh.indices);
     assert.deepEqual(g.drawRange, { start: 0, count: mesh.indexCount });
     const pos = g.getAttribute("position") as THREE.BufferAttribute;
     assert.deepEqual(pos.updateRanges, [{ start: 0, count: mesh.vertexCount * 3 }]);
-    assert.equal(b.lastUpload.attributes, 6);
+    assert.equal(b.lastUpload.attributes, 7, "posición, normal, uv, yarn, loop, seed (R3) e índice");
     assert.ok(g.boundingSphere && g.boundingSphere.radius > 0);
   });
 

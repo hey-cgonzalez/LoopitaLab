@@ -4,6 +4,9 @@
  * copia la malla en los arreglos reservados y marca el rango usado (`addUpdateRange`, `needsUpdate`,
  * `setDrawRange`): no se crean objetos ni búferes de GPU por edición. Un cambio de lana de un punto sube solo
  * el rango del atributo `yarn`. Sin WebGL: se prueba en Node.
+ *
+ * R3: atributo `seed` (Uint8, 1 byte por vértice: de 34 a 35 bytes por vértice). Se sube con la malla y nunca al
+ * recolorear (no depende de la lana).
  */
 import * as THREE from "three";
 import type { PartMesh } from "../types.ts";
@@ -24,6 +27,7 @@ interface Attrs {
   uv: THREE.BufferAttribute;
   yarn: THREE.BufferAttribute;
   loop: THREE.BufferAttribute;
+  seed: THREE.BufferAttribute;
   index: THREE.BufferAttribute;
 }
 
@@ -67,6 +71,7 @@ export class PartBuffers {
       uv: dyn(new THREE.BufferAttribute(new Float32Array(v * 2), 2)),
       yarn: dyn(new THREE.BufferAttribute(new Uint8Array(v), 1)),
       loop: dyn(new THREE.BufferAttribute(new Uint8Array(v), 1)),
+      seed: dyn(new THREE.BufferAttribute(new Uint8Array(v), 1)),
       index: dyn(new THREE.BufferAttribute(new Uint32Array(i), 1)),
     };
     const g = this.geometry;
@@ -75,6 +80,7 @@ export class PartBuffers {
     g.setAttribute("uv", this.attrs.uv);
     g.setAttribute("yarn", this.attrs.yarn);
     g.setAttribute("loop", this.attrs.loop);
+    g.setAttribute("seed", this.attrs.seed);
     g.setIndex(this.attrs.index);
     this.vertexCapacity = v;
     this.indexCapacity = i;
@@ -89,6 +95,7 @@ export class PartBuffers {
     (a.uv.array as Float32Array).set(mesh.uvs.subarray(0, n * 2));
     (a.yarn.array as Uint8Array).set(mesh.yarn.subarray(0, n));
     (a.loop.array as Uint8Array).set(mesh.loop.subarray(0, n));
+    (a.seed.array as Uint8Array).set(mesh.seed.subarray(0, n));
     (a.index.array as Uint32Array).set(mesh.indices.subarray(0, ix));
     let bytes = 0;
     bytes += mark(a.position, 0, n * 3);
@@ -96,10 +103,11 @@ export class PartBuffers {
     bytes += mark(a.uv, 0, n * 2);
     bytes += mark(a.yarn, 0, n);
     bytes += mark(a.loop, 0, n);
+    bytes += mark(a.seed, 0, n);
     bytes += mark(a.index, 0, ix);
     this.geometry.setDrawRange(0, ix);
     this.updateBounds(mesh);
-    return { attributes: n > 0 ? 6 : ix > 0 ? 1 : 0, bytes, grew: false };
+    return { attributes: n > 0 ? 7 : ix > 0 ? 1 : 0, bytes, grew: false };
   }
 
   private updateBounds(mesh: PartMesh): void {
@@ -140,7 +148,7 @@ export class PartBuffers {
   /** Versiones de los atributos (suben con cada `needsUpdate`), para la guardia de rendimiento. */
   versions(): number {
     const a = this.attrs;
-    return a.position.version + a.normal.version + a.uv.version + a.yarn.version + a.loop.version + a.index.version;
+    return a.position.version + a.normal.version + a.uv.version + a.yarn.version + a.loop.version + a.seed.version + a.index.version;
   }
 
   dispose(): void {

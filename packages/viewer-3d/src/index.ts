@@ -2,7 +2,7 @@
  * `@loopitalab/viewer-3d`, parte pura (ADR 0010, secciones 3, 4 y 9). Depende solo de
  * `@loopitalab/pattern-core`. El backend `three` irá en `./three` (T11).
  */
-export { buildPartMesh, colorizePartMesh, shapeSignature } from "./mesh.ts";
+export { buildPartMesh, colorizePartMesh, seedSalt, shapeSignature, stitchSeed } from "./mesh.ts";
 export { surfaceFrame } from "./frame.ts";
 export { INVISIBLE_FINISH_MIN_RUN, INVISIBLE_FINISH_SEAM_RATIO, INVISIBLE_FINISH_STITCHES } from "./geometry.ts";
 export { RIM_DEPTH_YARNS, RIM_HEIGHT_YARNS, RIM_MIN_APOTHEM_RATIO, RIM_MIN_CHORD_RATIO, RIM_MIN_PIECE_SPAN, RIM_PINCH_YARNS, RIM_SAMPLES_PER_STITCH, RIM_SECTION_SEGMENTS, RIM_YARN_TO_STITCH_RATIO } from "./rim.ts";

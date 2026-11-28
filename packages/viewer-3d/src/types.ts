@@ -63,6 +63,13 @@ export interface PartMesh {
    * (enmienda C-7): el backend dibuja con ella la línea de borde en el relieve.
    */
   loop: Uint8Array;
+  /**
+   * Semilla de cada vértice (0 a 255), determinista desde la parte (`id`), la vuelta concreta y el punto dentro de
+   * la vuelta (R3, `stitchSeed`): todos los vértices de un punto, también los de su borde, llevan la misma. El backend
+   * la usa para variar levemente el tono, la rugosidad y la fase del relieve de cada punto. No depende de la lana:
+   * `colorizePartMesh` no la toca.
+   */
+  seed: Uint8Array;
   indices: Uint32Array;
   /** Punto global (0 … puntos − 1) de cada triángulo, para elegir con el puntero. */
   faceStitch: Uint32Array;
