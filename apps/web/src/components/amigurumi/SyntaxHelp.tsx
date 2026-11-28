@@ -19,7 +19,10 @@ import {
 import { AMIGURUMI_TEXTS } from "@/lib/amigurumi/texts.ts";
 
 const T = AMIGURUMI_TEXTS.ayudaSintaxis;
-const BTN = "rounded-full border-2 border-marino px-3 py-1 text-sm font-bold enabled:hover:bg-marino enabled:hover:text-white disabled:opacity-40";
+/** Botones de la ayuda: en pantallas táctiles (bajo 1280 px) miden al menos 44 px de alto. */
+const BTN = "rounded-full border-2 border-marino px-3 py-1 text-sm font-bold enabled:hover:bg-marino enabled:hover:text-white disabled:opacity-40 max-xl:min-h-11 max-xl:px-4";
+/** Desde este ancho la ayuda es una columna a la derecha; bajo él, una hoja inferior. */
+const WIDE_QUERY = "(min-width: 1280px)";
 const STORAGE_KEY = "loopitalab:amigurumi:ayuda-sintaxis";
 const CODE = "overflow-x-auto rounded-lg border-2 border-linea bg-fondo px-2 py-1.5 font-mono text-sm whitespace-pre";
 
@@ -36,7 +39,8 @@ export function useSyntaxHelp() {
 
   useEffect(() => {
     try {
-      if (window.localStorage.getItem(STORAGE_KEY) === "1") setOpen(true);
+      // Solo se reabre sola en pantalla ancha: en el celular la hoja tapa la mitad del editor y se abre a propósito.
+      if (window.localStorage.getItem(STORAGE_KEY) === "1" && window.matchMedia(WIDE_QUERY).matches) setOpen(true);
     } catch {
       /* sin almacenamiento: queda cerrada */
     }
@@ -70,7 +74,12 @@ export function useSyntaxHelp() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || e.key !== "/") return;
+      if (e.defaultPrevented) return;
+      // Ctrl o Cmd + «/» (en varios teclados la barra pide Mayús o AltGr: con AltGr no se toma, porque ahí es escribir «/»)
+      // y F1, que no depende de la distribución del teclado.
+      const slash = (e.ctrlKey || e.metaKey) && !e.altKey && e.key === "/";
+      const f1 = e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+      if (!slash && !f1) return;
       e.preventDefault();
       toggle();
     };
@@ -89,12 +98,16 @@ export function SyntaxHelpButton({ open, onClick, controls }: { open: boolean; o
       className={`${BTN} ${open ? "bg-marino text-white" : ""}`}
       aria-expanded={open}
       aria-controls={controls}
-      aria-keyshortcuts="Control+/ Meta+/"
+      aria-keyshortcuts="Control+/ Meta+/ F1"
       onClick={onClick}
       data-testid="syntax-help-toggle"
       title={`${T.boton} (${T.atajo})`}
     >
       {T.boton}
+      {/* El atajo se ve en el botón (solo con teclado físico probable); el lector lo oye por `aria-keyshortcuts`. */}
+      <span aria-hidden="true" className="ml-1.5 hidden text-xs font-normal xl:inline">
+        {T.atajoVisible}
+      </span>
     </button>
   );
 }
@@ -139,7 +152,9 @@ export function SyntaxHelp({ dialect, canInsert, focusSearch, onInsert, onClose 
   const insert = useCallback(
     (ins: Insertion) => {
       onInsert(ins);
-      setSaid(T.insertado);
+      // Un mismo mensaje dos veces seguidas no cambia la región y el lector lo callaría: se alterna un espacio invisible.
+      const msg = T.insertado(ins.text, ins.kind === "line");
+      setSaid((prev) => (prev === msg ? msg + String.fromCharCode(0x200b) : msg));
       if (saidTimer.current) clearTimeout(saidTimer.current);
       saidTimer.current = setTimeout(() => setSaid(""), 3000);
     },
@@ -204,6 +219,13 @@ export function SyntaxHelp({ dialect, canInsert, focusSearch, onInsert, onClose 
 
   const total = sections.reduce((s, x) => s + x.count, 0);
 
+  // El conteo se anuncia con una pausa: así el lector no lo repite en cada tecla.
+  const [countSaid, setCountSaid] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setCountSaid(searching ? T.resultados(total) : ""), 450);
+    return () => clearTimeout(t);
+  }, [searching, total]);
+
   function toggleSection(id: string, isOpen: boolean) {
     if (searching) return;
     setOpened((prev) => {
@@ -225,7 +247,7 @@ export function SyntaxHelp({ dialect, canInsert, focusSearch, onInsert, onClose 
         if (searching && e.target === searchRef.current) setQuery("");
         else onClose();
       }}
-      className="fixed inset-x-0 bottom-0 z-40 flex h-[55dvh] min-h-0 flex-col gap-2 rounded-t-2xl border-2 border-marino bg-superficie p-3 shadow-2xl lg:inset-x-auto lg:bottom-3 lg:right-3 lg:top-20 lg:h-auto lg:w-[26rem] lg:rounded-2xl"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-[50dvh] min-h-0 flex-col gap-2 rounded-t-2xl border-2 border-marino bg-superficie p-3 shadow-2xl max-xl:pb-[max(0.75rem,env(safe-area-inset-bottom))] xl:inset-x-auto xl:bottom-3 xl:right-3 xl:top-20 xl:h-auto xl:w-[26rem] xl:rounded-2xl"
       data-testid="syntax-help"
     >
       <div className="flex shrink-0 items-start justify-between gap-2">
@@ -251,11 +273,11 @@ export function SyntaxHelp({ dialect, canInsert, focusSearch, onInsert, onClose 
           autoComplete="off"
           spellCheck={false}
           aria-describedby={`${uid}-n`}
-          className="w-full rounded-lg border-2 border-borde bg-superficie px-2 py-1.5 text-sm"
+          className="w-full rounded-lg border-2 border-borde bg-superficie px-2 py-1.5 text-sm max-xl:min-h-11 max-xl:text-base"
           data-testid="syntax-help-search"
         />
         <p id={`${uid}-n`} role="status" className="min-h-5 text-sm text-tinta-suave" data-testid="syntax-help-count">
-          {searching ? T.resultados(total) : ""}
+          {countSaid}
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" data-testid="syntax-help-body">
@@ -275,7 +297,7 @@ export function SyntaxHelp({ dialect, canInsert, focusSearch, onInsert, onClose 
               data-testid="syntax-help-section"
               data-section={s.id}
             >
-              <summary className="cursor-pointer font-bold">{s.title}</summary>
+              <summary className="cursor-pointer py-2.5 font-bold">{s.title}</summary>
               <div className="mt-2 grid gap-2">{s.body}</div>
             </details>
           ))}
@@ -298,7 +320,7 @@ function ExampleCard({ ex, dialect, canInsert, onInsert }: { ex: SyntaxExample; 
   const scope = scopeNote(ex, dialect);
   return (
     <li className="grid gap-1.5 rounded-lg border-l-4 border-linea pl-2" data-testid="syntax-help-example" data-example={ex.id}>
-      <pre tabIndex={0} aria-label={T.ejemplo} className={CODE}>
+      <pre tabIndex={0} role="group" aria-label={T.ejemplo} className={CODE}>
         <code>{ex.text}</code>
       </pre>
       <p className="text-sm">{ex.meaning}</p>
@@ -342,7 +364,7 @@ function ErrorCard({ ex, dialect }: { ex: ErrorExample; dialect: Dialect }) {
     <li className="grid gap-1.5 rounded-lg border-l-4 border-error pl-2" data-testid="syntax-help-error" data-error={ex.id} data-code={ex.code}>
       <h3 className="text-sm font-bold">{ex.title}</h3>
       <p className="text-sm font-bold">{T.errorEscribiste}</p>
-      <pre tabIndex={0} aria-label={T.errorEscribiste} className={CODE}>
+      <pre tabIndex={0} role="group" aria-label={T.errorEscribiste} className={CODE}>
         <code>{ex.bad}</code>
       </pre>
       <p className="text-sm">
@@ -354,7 +376,7 @@ function ErrorCard({ ex, dialect }: { ex: ErrorExample; dialect: Dialect }) {
         {ex.how}
       </p>
       <p className="text-sm font-bold">{T.errorQueda}</p>
-      <pre tabIndex={0} aria-label={T.errorQueda} className={CODE}>
+      <pre tabIndex={0} role="group" aria-label={T.errorQueda} className={CODE}>
         <code>{ex.fix}</code>
       </pre>
       {scope ? <p className="text-sm font-bold text-marino">{scope}</p> : null}

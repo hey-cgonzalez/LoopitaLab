@@ -49,6 +49,41 @@ test.describe("Ayuda de sintaxis (escritorio)", () => {
     await expect(partText(page)).toBeFocused();
   });
 
+  test("F1 es una alternativa al atajo con la barra, y el botón muestra el atajo", async ({ page }) => {
+    await open(page);
+    await expect(toggle(page)).toHaveAttribute("aria-keyshortcuts", /F1/);
+    await expect(toggle(page)).toContainText("Ctrl o Cmd + /");
+    await partText(page).focus();
+    await page.keyboard.press("F1");
+    await expect(help(page)).toBeVisible();
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.press("F1");
+    await expect(help(page)).toHaveCount(0);
+    await expect(partText(page)).toBeFocused();
+  });
+
+  test("a 1100 px es una hoja inferior que no tapa el cuadro de texto", async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await open(page);
+    await toggle(page).click();
+    const box = (await help(page).boundingBox())!;
+    expect(box.y).toBeGreaterThan(300);
+    // La zona de trabajo termina donde empieza la hoja: se puede desplazar el editor sobre ella.
+    const column = (await page.locator('[data-column="editor"]').boundingBox())!;
+    expect(column.y + column.height).toBeLessThanOrEqual(box.y + 1);
+    expect(await noHScroll(page)).toBe(true);
+  });
+
+  test("a 1280 px el panel de la derecha no tapa el cuadro de texto", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page);
+    await toggle(page).click();
+    const box = (await help(page).boundingBox())!;
+    const text = (await partText(page).boundingBox())!;
+    expect(box.x).toBeGreaterThan(640);
+    expect(text.x + text.width).toBeLessThanOrEqual(box.x + 1);
+  });
+
   test("no es modal: el texto sigue editable con la ayuda abierta y no hay desplazamiento horizontal", async ({ page }) => {
     await open(page);
     await toggle(page).click();
@@ -124,7 +159,7 @@ test.describe("Ayuda de sintaxis (escritorio)", () => {
     // Trozo: se agrega la coma que falta y queda en el texto.
     await search(page).fill("hebra trasera");
     await help(page).locator('[data-example="ht"]').getByTestId("syntax-help-insert").click();
-    await expect(page.getByTestId("syntax-help-said")).toHaveText("Se insertó en el texto.");
+    await expect(page.getByTestId("syntax-help-said")).toContainText(/Se insertó «.+» en el texto, en el cursor\./);
     await expect(partText(page)).toHaveValue(/V2: 6 aum, pb ht$/);
     // Línea: va debajo, con el número que sigue.
     await search(page).fill("Rnd");
@@ -188,6 +223,12 @@ test.describe("Ayuda de sintaxis (móvil) @movil", () => {
     await expect(help(page).locator('[data-example="aum3"]')).toBeVisible();
     await help(page).locator('[data-example="aum3"]').getByTestId("syntax-help-insert").click();
     await expect(partText(page)).toHaveValue(/aum3 x6/);
+    // Zonas táctiles de al menos 44 px y la zona de trabajo termina donde empieza la hoja.
+    for (const target of [toggle(page), search(page), page.getByTestId("syntax-help-close")]) {
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    }
+    const column = (await page.locator('[data-column="editor"]').boundingBox())!;
+    expect(column.y + column.height).toBeLessThanOrEqual(box!.y + 1);
     await page.getByTestId("syntax-help-close").click();
     await expect(help(page)).toHaveCount(0);
     expect(await noHScroll(page)).toBe(true);

@@ -553,7 +553,10 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
         ))}
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 p-3 lg:grid-cols-[22rem_minmax(0,1.1fr)_minmax(0,1fr)] 2xl:grid-cols-[24rem_minmax(0,1.2fr)_minmax(0,1fr)]" data-testid="written-layout">
+      <div
+        className={`grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 p-3 ${help.open ? "max-xl:pb-[calc(50dvh+0.75rem)]" : ""} lg:grid-cols-[22rem_minmax(0,1.1fr)_minmax(0,1fr)] 2xl:grid-cols-[24rem_minmax(0,1.2fr)_minmax(0,1fr)]`}
+        data-testid="written-layout"
+      >
         <div id="wpanel-parts" {...panelA11y("parts")} className={`${show("parts")} relative min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain`} data-column="parts">
           <PartsPanel store={store} doc={deferredDoc} selectedId={selected.id} onSelect={selectPart} limits={limits} guard={guard} announce={setAnnounce} />
           <YarnPanel

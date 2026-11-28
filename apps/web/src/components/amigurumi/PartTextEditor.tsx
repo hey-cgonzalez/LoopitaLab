@@ -148,6 +148,12 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
     requestAnimationFrame(() => {
       el.setSelectionRange(r.caret, r.caret);
       caretSet.current = true;
+      // Lo insertado tiene que quedar a la vista aunque la hoja de ayuda tape parte de la pantalla (en el celular, sin
+      // enfocar el cuadro no hay desplazamiento automático): primero dentro del cuadro y luego en la columna.
+      const caretTop = (r.text.slice(0, r.caret).split("\n").length - 1) * LINE_PX;
+      if (caretTop < el.scrollTop) el.scrollTop = caretTop;
+      else if (caretTop + LINE_PX > el.scrollTop + el.clientHeight - 16) el.scrollTop = caretTop + LINE_PX - el.clientHeight + 16;
+      el.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
       if (document.activeElement === el) onCaret();
     });
   }, [insertRequest]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -312,7 +318,7 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
       <p id={`${uid}-help`} className="text-sm text-tinta-suave">
         {T.ayuda}
       </p>
-      <div className="relative flex overflow-hidden rounded-xl border-2 border-borde bg-superficie focus-within:border-marino" style={{ height: `${LINE_PX * 18 + 16}px` }}>
+      <div className="relative flex max-h-[max(11rem,45dvh)] overflow-hidden rounded-xl border-2 border-borde bg-superficie focus-within:border-marino lg:max-h-none" style={{ height: `${LINE_PX * 18 + 16}px` }}>
         <div ref={gutterRef} aria-hidden="true" className="shrink-0 overflow-hidden border-r-2 border-linea bg-fondo py-2 text-right font-mono text-xs text-tinta-suave select-none" data-testid="text-gutter">
           {lines.map((_, i) => {
             const mk = markers.get(i + 1);

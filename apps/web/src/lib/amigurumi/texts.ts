@@ -290,10 +290,11 @@ export const AMIGURUMI_TEXTS = {
   /** Ayuda de sintaxis del editor de texto. Los ejemplos viven en `syntax-help.ts` (se prueban con el lector real). */
   ayudaSintaxis: {
     boton: "Ayuda de sintaxis",
-    atajo: "Ctrl o Cmd + /",
+    atajo: "Ctrl o Cmd + /, o F1",
+    atajoVisible: "Ctrl o Cmd + /",
     titulo: "Ayuda para escribir el patrón",
     cerrar: "Cerrar la ayuda",
-    intro: "Consúltala mientras escribes: no tapa el editor. Cada ejemplo se lee igual en el editor.",
+    intro: "Consúltala mientras escribes: el texto sigue editable. Cada ejemplo se lee igual en el editor.",
     buscar: "Buscar en la ayuda",
     buscarEjemplo: "Por ejemplo: hebra, rango, aum, cierre",
     resultados: (count: number) => (count === 0 ? "Sin resultados." : count === 1 ? "1 resultado." : `${count} resultados.`),
@@ -309,7 +310,7 @@ export const AMIGURUMI_TEXTS = {
     insertarEn: (what: string) => `Insertar «${what}» en el texto`,
     insertarAyuda: "«Insertar» pone un trozo en el cursor; una vuelta completa va en su propia línea, debajo del cursor, con el número que sigue.",
     insertarSoloTexto: "Para insertar, abre la pestaña «Texto».",
-    insertado: "Se insertó en el texto.",
+    insertado: (what: string, line: boolean) => (line ? `Se insertó «${what}» en una línea nueva del texto.` : `Se insertó «${what}» en el texto, en el cursor.`),
     errorTitulo: "Errores frecuentes",
     errorIntro: "El mensaje es el mismo que ves en el editor.",
     errorEscribiste: "Si escribes",
@@ -380,7 +381,7 @@ export const AMIGURUMI_TEXTS = {
       "Fuera de un cuadro de texto: Ctrl o Cmd + Z deshace; Ctrl o Cmd + Mayús + Z (o Ctrl + Y) rehace.",
       "Vista 3D: flechas giran, + y − acercan o alejan, 0 vuelve a la vista inicial.",
       "Posicionar: Escape cierra el modo y devuelve el foco al botón.",
-      "Ayuda de sintaxis: Ctrl o Cmd + / la abre y la cierra; Escape la cierra y devuelve el foco al lugar de donde venías.",
+      "Ayuda de sintaxis: Ctrl o Cmd + / (o F1, si tu teclado no tiene la barra a mano) la abre y la cierra; Escape la cierra y devuelve el foco al lugar de donde venías.",
     ],
   },
 } as const;
