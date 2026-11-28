@@ -15,9 +15,14 @@
  *   cursor de abajo (F4-28).
  * Con un desajuste de consumo (borradores), las posiciones de abajo se reparten en proporción
  * a lo consumido: la malla siempre cierra y el validador informa el error.
+ *
+ * R2 (`docs/referencia-pb-3d.md` §3 y §4): después de los vértices de **todos** los puntos va el
+ * borde con volumen de la vuelta abierta (`rim.ts`), y una pieza en espiral completa lleva el
+ * remate invisible (los últimos puntos bajan hasta dejar el borde sin escalón).
  */
 import { STITCHES, concreteRounds, exceedsExpansionLimits, expandRound, type ConcreteRound, type ExpandedStitch, type Item, type Part, type PartProfile, type Round } from "@loopitalab/pattern-core";
-import { panelGeometry, panelX, revolutionGeometry, ringPoint, ringTurn, type PanelGeometry, type RingGeometry, type RingPoint } from "./geometry.ts";
+import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, ringTurn, stitchWidthOf, type FinishSpec, type PanelGeometry, type RingGeometry, type RingPoint } from "./geometry.ts";
+import { RIM_DEPTH_YARNS, RIM_MIN_APOTHEM_RATIO, RIM_MIN_CHORD_RATIO, RIM_MIN_PIECE_SPAN, RIM_YARN_TO_STITCH_RATIO, rimSize, writeRim, type RimPath, type RimPiece } from "./rim.ts";
 import { LOOP_BACK, LOOP_BOTH, LOOP_FRONT, type PartMesh, type PartMeshOptions, type Vec3 } from "./types.ts";
 
 // ------------------------------------------------------------------ topología
@@ -92,6 +97,13 @@ interface MeshMeta {
   fullRounds: number;
   /** Vueltas copiadas de la malla de `reuse` al armar esta. */
   reused: number;
+  /** Vuelta concreta con el remate invisible (−1 si no hay): no se copia con `reuse` (no es la geometría de una vuelta cualquiera). */
+  finishRound: number;
+  /** Vértices e índices de los puntos; el borde va después. */
+  stitchVertexCount: number;
+  stitchIndexCount: number;
+  /** Primer punto global que el remate invisible bajó (= puntos de la malla si no hay remate). */
+  finishFrom: number;
 }
 
 /** Privado: así `PartMesh` queda con la forma del ADR y se puede clonar (sin metadatos, `reuse` se ignora). */
@@ -101,6 +113,21 @@ const META = new WeakMap<PartMesh, MeshMeta>();
 export function reusedRoundsOf(mesh: PartMesh): number {
   return META.get(mesh)?.reused ?? 0;
 }
+
+/**
+ * Orden de los búferes de una malla armada por `buildPartMesh` (uso interno y pruebas): los
+ * vértices e índices de los puntos van primero (`[0, stitchVertexCount)`, `[0, stitchIndexCount)`) y
+ * el borde con volumen después. `finishFrom` es el primer punto global que el remate invisible bajó
+ * (igual a los puntos de la malla si no hay remate). Sin metadatos (una copia), todo cuenta como puntos.
+ */
+export function meshLayoutOf(mesh: PartMesh): { stitchVertexCount: number; stitchIndexCount: number; finishFrom: number } {
+  const m = META.get(mesh);
+  if (m) return { stitchVertexCount: m.stitchVertexCount, stitchIndexCount: m.stitchIndexCount, finishFrom: m.finishFrom };
+  return { stitchVertexCount: mesh.vertexCount, stitchIndexCount: mesh.indexCount, finishFrom: mesh.roundStart[mesh.roundStart.length - 1] ?? 0 };
+}
+
+/** Vueltas que se pueden copiar de una malla: las completas, salvo la del remate invisible. */
+const copyableRounds = (m: MeshMeta): number => (m.finishRound >= 0 ? Math.min(m.fullRounds, m.finishRound) : m.fullRounds);
 
 function ringEqual(a: MeshMeta, b: MeshMeta, j: number): boolean {
   const inA = j < a.ringCount;
@@ -119,7 +146,7 @@ function ringEqual(a: MeshMeta, b: MeshMeta, j: number): boolean {
 function reusableRounds(old: MeshMeta, now: MeshMeta, cap: number): number {
   if (old.kind !== now.kind || old.startKey !== now.startKey || old.yarnKey !== now.yarnKey) return 0;
   const ahead = now.kind === "revolution" ? 2 : 0;
-  const limit = Math.min(cap, old.fullRounds, now.roundKeys.length);
+  const limit = Math.min(cap, copyableRounds(old), copyableRounds(now), now.roundKeys.length);
   let c = 0;
   while (c < limit && old.roundKeys[c] === now.roundKeys[c]) {
     let ok = true;
@@ -249,6 +276,105 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   const rg: RingGeometry | null = revolution ? revolutionGeometry(profile as Extract<PartProfile, { kind: "revolution" }>) : null;
   const pg: PanelGeometry | null = revolution ? null : panelGeometry(profile as Extract<PartProfile, { kind: "panel" }>);
   const yarnOf = yarnIndexer(yarnIds);
+
+  // Remate invisible (R2): solo una pieza en espiral con todos sus puntos (sin `limit`, o con uno que llega al final).
+  const stitchVertexCount = vCount;
+  const stitchIndexCount = iCount;
+  let totalStitches = 0;
+  for (const plan of plans) totalStitches += plan.produced;
+  const complete = R > 0 && sCount === totalStitches;
+  const finish: FinishSpec | null = rg && complete && rg.count === R + 1 ? invisibleFinish(rg, ringPhase, plans[R - 1]!.produced) : null;
+  const finishRound = finish ? R - 1 : -1;
+  const finishFrom = finish ? roundStart[R - 1]! + Math.round(plans[R - 1]!.produced * finish.from) : sCount;
+
+  // Borde con volumen (R2) de la vuelta abierta: la última incluida y, si quedó a medias, lo que falta cubrir de la anterior.
+  const rimWidth = stitchWidthOf(profile);
+  const rimD = RIM_YARN_TO_STITCH_RATIO * rimWidth;
+  const rimPaths: RimPath[] = [];
+  let rimHeight = 0;
+  const rc = included - 1;
+  if (rc >= 0 && rimD > 0 && Number.isFinite(rimD)) {
+    const half = (RIM_DEPTH_YARNS * rimD) / 2;
+    const edgeOk = (c: number): boolean => {
+      if (c < 0 || plans[c]!.produced <= 0) return false;
+      if (rg) {
+        // El tubo es un polígono de un lado por punto. Su cara de adentro no se da vuelta mientras la apotema del
+        // polígono (r × cos(π / n)) sea mayor que el semigrosor del tubo, con margen: en anillos muy chicos (3 o 4
+        // puntos, o un cierre casi en punta) el borde se cruzaría sobre sí mismo y no se dibuja.
+        const n = plans[c]!.produced;
+        if (n < 3 || rg.count <= c + 1) return false;
+        const r = rg.spiral && c + 1 >= 2 ? Math.min(rg.r[c + 1]!, rg.r[c]!) : rg.r[c + 1]!;
+        // En una vuelta muy fruncida (borrador con cientos de puntos en un anillo chico), la cuerda de cada punto es menor
+        // que el tubo y el tubo se doblaría sobre sí mismo: tampoco hay borde.
+        return r * Math.cos(Math.PI / n) >= RIM_MIN_APOTHEM_RATIO * half && 2 * r * Math.sin(Math.PI / n) >= RIM_MIN_CHORD_RATIO * half;
+      }
+      return pg!.count > c && pg!.width[c]! > 0;
+    };
+    /** Trozos de los primeros `cap` puntos de la vuelta `c` (sus vértices ya están contados en `roundVertexStart`). */
+    const roundPieces = (c: number, cap: number): RimPiece[] => {
+      const out: RimPiece[] = [];
+      let base = roundVertexStart[c]!;
+      let local = 0;
+      outer: for (const s of plans[c]!.stitches) {
+        if (!hasStitch(s.stitch)) continue;
+        const { consumes: a, produces: b } = STITCHES[s.stitch];
+        for (let j = 0; j < b; j++) {
+          if (local >= cap) break outer;
+          const bp = bottomPointCount(a, b, j);
+          out.push({ stitch: roundStart[c]! + local, base, bp, u0: 0, u1: 1 });
+          base += bp + 2;
+          local++;
+        }
+      }
+      return out;
+    };
+    const lastLocal = sCount - roundStart[rc]!;
+    const partial = lastLocal < plans[rc]!.produced;
+    if (lastLocal > 0 && edgeOk(rc)) {
+      const pieces = roundPieces(rc, lastLocal);
+      const leftover: RimPiece[] = [];
+      const C = plans[rc]!.consumed;
+      if (partial && C > 0 && edgeOk(rc - 1)) {
+        // Hasta dónde llegó la base de la vuelta a medias (en posiciones consumidas de la vuelta anterior).
+        let B = 0;
+        let local = 0;
+        let K = 0;
+        outer: for (const s of plans[rc]!.stitches) {
+          if (!hasStitch(s.stitch)) continue;
+          const { consumes: a, produces: b } = STITCHES[s.stitch];
+          for (let j = 0; j < b; j++) {
+            if (local >= lastLocal) {
+              K = B + (a * j) / b;
+              break outer;
+            }
+            local++;
+          }
+          B += a;
+        }
+        const g = Math.min(1, Math.max(0, K / C));
+        // Tramo de la vuelta anterior que sigue abierto, en fracciones de esa vuelta (en hileras va al revés).
+        const [gA, gB] = rg ? [g, 1] : [0, 1 - g];
+        const prev = roundPieces(rc - 1, Infinity);
+        const n = prev.length;
+        for (let q = 0; q < n; q++) {
+          const lo = Math.max(0, gA * n - q);
+          const hi = Math.min(1, gB * n - q);
+          if (hi - lo >= RIM_MIN_PIECE_SPAN) leftover.push({ ...prev[q]!, u0: lo, u1: hi });
+        }
+      }
+      const up: [number, number, number] | undefined = rg ? undefined : [0, 0, 1];
+      rimPaths.push({ pieces, closed: rg !== null && !rg.spiral && !partial, ...(up ? { up } : {}) });
+      if (leftover.length > 0) rimPaths.push({ pieces: leftover, closed: false, ...(up ? { up } : {}) });
+      const hRaw = rg ? profile.kind === "revolution" && profile.rings[rc + 1]?.heightCm : profile.kind === "panel" && profile.rows[rc]?.heightCm;
+      rimHeight = typeof hRaw === "number" && Number.isFinite(hRaw) && hRaw > 0 ? hRaw : rimWidth;
+    }
+  }
+  {
+    const rs = rimSize(rimPaths);
+    vCount += rs.vertices;
+    iCount += rs.indices;
+  }
+
   const sourceKeys = new Map<Round, string>();
   const roundKeys = concrete.slice(0, roundsDone).map((c) => {
     let k = sourceKeys.get(c.round);
@@ -271,6 +397,10 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     roundIndexStart,
     fullRounds: roundsDone,
     reused: 0,
+    finishRound,
+    stitchVertexCount,
+    stitchIndexCount,
+    finishFrom,
   };
 
   const positions = new Float32Array(vCount * 3);
@@ -318,7 +448,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
       normals[k3 + 2] = 1;
     } else {
       const jj = j > ringLast ? ringLast : j;
-      const p = ringPoint(rg!, ringPhase, jj, f, scratch);
+      const p = finishedRingPoint(rg!, ringPhase, finish, jj, f, scratch);
       const cs = Math.cos(p.angle);
       const sn = Math.sin(p.angle);
       positions[k3] = p.r * cs;
@@ -444,6 +574,9 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   roundStart[included] = global;
   meta.reused = firstRound;
 
+  // Borde con volumen, después de todos los puntos: lee los topes ya llenos (o copiados de `reuse`), así que nunca arrastra el borde viejo.
+  ({ v, ix } = writeRim({ positions, normals, uvs, yarn, loop, indices, faceStitch }, { v, ix }, rimPaths, { d: rimD, w: rimWidth, h: rimHeight }));
+
   const mesh: PartMesh = {
     positions,
     normals,
@@ -492,6 +625,9 @@ export function colorizePartMesh(mesh: PartMesh, part: Part, yarnIds: readonly s
   let to = 0;
   let g = 0;
   let v = 0;
+  let ix = 0;
+  let whole = true;
+  const stitchYarn = new Uint8Array(total);
   const concrete = drawableRounds(part);
   const rounds = Math.min(concrete.length, mesh.roundStart.length - 1);
   const expanded = expandConcrete(concrete.slice(0, rounds));
@@ -502,8 +638,12 @@ export function colorizePartMesh(mesh: PartMesh, part: Part, yarnIds: readonly s
       const y = yarnOf(s.yarn);
       for (let j = 0; j < b; j++) {
         if (g >= total) break done;
-        const nv = bottomPointCount(a, b, j) + 2;
-        if (v + nv > vMax) break done;
+        const bp = bottomPointCount(a, b, j);
+        const nv = bp + 2;
+        if (v + nv > vMax) {
+          whole = false;
+          break done;
+        }
         for (let k = v; k < v + nv; k++) {
           if (out[k] !== y) {
             out[k] = y;
@@ -511,8 +651,27 @@ export function colorizePartMesh(mesh: PartMesh, part: Part, yarnIds: readonly s
             to = k + 1;
           }
         }
+        stitchYarn[g] = y;
         v += nv;
+        ix += bp * 3;
         g++;
+      }
+    }
+  }
+  // Borde con volumen (R2): sus triángulos van después de los de los puntos; cada vértice lleva la lana del punto de su triángulo.
+  if (whole && g === total) {
+    const tris = Math.floor(Math.min(mesh.indexCount, mesh.indices.length) / 3);
+    for (let t = ix / 3; t < tris; t++) {
+      const st = mesh.faceStitch[t]!;
+      if (st >= total) continue;
+      const y = stitchYarn[st]!;
+      for (let q = 0; q < 3; q++) {
+        const k = mesh.indices[t * 3 + q]!;
+        if (k < vMax && out[k] !== y) {
+          out[k] = y;
+          if (k < from) from = k;
+          if (k + 1 > to) to = k + 1;
+        }
       }
     }
   }
