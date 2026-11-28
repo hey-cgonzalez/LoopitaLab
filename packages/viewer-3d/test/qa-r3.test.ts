@@ -38,6 +38,7 @@ import {
 } from "../src/three/index.ts";
 import { fakeGl } from "./support/fake-gl.ts";
 import { METRICS, assertMeshPrefix, forAll, genMetrics, genSavable, profileOf, readPart, roundPieceText, withYarns } from "./support/fixtures.ts";
+import { rimSectionCrossings } from "./support/rim.ts";
 
 const YARNS = ["A", "B", "C"];
 
@@ -202,10 +203,11 @@ describe("QA R3: sombreador del relieve", () => {
 });
 
 /**
- * Fallas de R2 anteriores a R3 (fallan igual en `main` `fccdd11`). Quedan como `todo`: corren y muestran el resultado,
- * pero no rompen la suite. Cuando `visor-3d` las corrija, quitar `todo`.
+ * Fallas de R2 anteriores a R3 (fallaban igual en `main` `fccdd11`), registradas como deuda R2-D1 y R2-D2 en el ADR 0010.
+ * Estaban en `todo`; las cerraron las enmiendas R2-12 y R2-13 y ahora son pruebas normales. Las semillas de R2-D1 (424245,
+ * 402660 y 403146) corren en `test/r2-borde.test.ts` ("deuda R2-D1 y R2-D2").
  */
-describe("QA R3: fallas conocidas del borde con volumen (R2, anteriores a R3)", () => {
+describe("QA R3: fallas del borde con volumen de R2 (anteriores a R3, cerradas por R2-12 y R2-13)", () => {
   /** Promedio del coseno entre la normal de cada triángulo del borde y las normales de sus vértices; el peor. */
   function worstRimCos(m: PartMesh): number {
     const L = meshLayoutOf(m);
@@ -226,8 +228,7 @@ describe("QA R3: fallas conocidas del borde con volumen (R2, anteriores a R3)", 
   }
 
   it(
-    "tramo abierto de la vuelta anterior muy corto (0,056 del punto) junto a un inglete: sus triángulos se dan vuelta (R2-borde-donde, semilla 400858)",
-    { todo: "R2: un trozo más corto que an × tan(α/2) se cruza con la sección del inglete; ver informe de QA de R3" },
+    "tramo abierto de la vuelta anterior muy corto (0,056 del punto) junto a un inglete: no se dibuja y el resto del borde no se da vuelta (R2-borde-donde, semilla 400858)",
     () => {
       // 18 puntos en la vuelta 4 sobre 19 de la vuelta 3 (la cadeneta suma uno); con limit 17 de 18 queda abierto
       // 1 − 17/18 de la vuelta anterior: un trozo de 0,056 del último punto, apenas sobre RIM_MIN_PIECE_SPAN (0,05).
@@ -250,6 +251,11 @@ describe("QA R3: fallas conocidas del borde con volumen (R2, anteriores a R3)", 
       const m = buildPartMesh(part, YARNS, profileOf(part, metrics), { limit: { roundsDone: 3, stitchesDone: 17 } });
       const worst = worstRimCos(m);
       assert.ok(worst > 0, `el peor triángulo del borde mira hacia adentro (coseno medio ${worst.toFixed(3)})`);
+      assert.deepEqual(rimSectionCrossings(m), [], "ninguna sección del borde cruza a la siguiente");
+      // El trozo corto del punto 35 (el último de la vuelta 3, antes de la cadeneta) no lleva borde; el de la cadeneta sí.
+      const rimStitches = new Set<number>();
+      for (let t = meshLayoutOf(m).stitchIndexCount / 3; t < m.indexCount / 3; t++) rimStitches.add(m.faceStitch[t]!);
+      assert.ok(!rimStitches.has(35) && rimStitches.has(36));
     },
   );
 });
