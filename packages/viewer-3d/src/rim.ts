@@ -236,7 +236,9 @@ function normalAt(g: PieceGeom, u: number): V3 {
  * la sección anterior `prev`, se gira 180° alrededor de la tangente (n y m cambian de signo). La sección es simétrica
  * respecto de su centro, así que la forma del tubo es la misma; lo que cambia es que el vértice k de una sección se une
  * con el vértice k de la siguiente del mismo lado, y no con el opuesto (que cruzaría el tubo por dentro y daría vuelta
- * sus caras). El sentido de giro (m × n) no cambia, así que el orden de los triángulos sigue valiendo.
+ * sus caras). El sentido de giro (m × n) no cambia, así que el orden de los triángulos sigue valiendo. Lo que sí cambia
+ * desde ese punto del tramo es la v de la uv del tubo: el "abajo" del relieve queda arriba. Solo pasa en perfiles que se
+ * doblan sobre sí mismos (borradores); en patrones reales el borde no se invierte (QA: mismos bytes que antes de R2-12).
  */
 function align(s: Section, prev: Section): Section {
   if (dot(s.n, prev.n) >= 0) return s;
