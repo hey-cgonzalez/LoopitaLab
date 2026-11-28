@@ -78,23 +78,44 @@ export function stitchLocation(mesh: PartMesh, stitch: number): { roundIndex: nu
 
 /**
  * Rango de vértices `[from, to)` de los puntos `[stitchFrom, stitchTo)` de la malla (para el resaltado por
- * `gl_VertexID`). Cubre todos los vértices de esos puntos: como cada punto tiene vértices propios y la malla
- * los emite en orden, el rango no toca puntos de otras vueltas. Vacío (`from === to`) si no hay triángulos.
+ * `gl_VertexID`). Como cada punto tiene vértices propios y la malla los emite en orden, los vértices de esos
+ * puntos son contiguos; el borde con volumen (R2) de la última vuelta va justo después, así que se suma. Si
+ * hay vértices de esos puntos que no son contiguos con el primer tramo (el borde de la vuelta anterior que
+ * sigue abierto en una malla con `limit`, que va al final), quedan fuera: el rango nunca toca puntos de otras
+ * vueltas. Vacío (`from === to`) si no hay triángulos.
  */
 export function vertexRangeOfStitches(mesh: PartMesh, stitchFrom: number, stitchTo: number): { from: number; to: number } {
-  let from = Infinity;
-  let to = -Infinity;
   const tris = Math.floor(mesh.indexCount / 3);
+  // Tramos [a, b) de vértices de los triángulos de esos puntos, en el orden de la malla (los de un punto son contiguos).
+  const spans: number[] = [];
   for (let t = 0; t < tris; t++) {
     const s = mesh.faceStitch[t]!;
     if (s < stitchFrom || s >= stitchTo) continue;
+    let a = Infinity;
+    let b = -Infinity;
     for (let k = 0; k < 3; k++) {
       const v = mesh.indices[t * 3 + k]!;
-      if (v < from) from = v;
-      if (v + 1 > to) to = v + 1;
+      if (v < a) a = v;
+      if (v + 1 > b) b = v + 1;
     }
+    const n = spans.length;
+    if (n > 0 && a <= spans[n - 1]! && b >= spans[n - 2]!) {
+      spans[n - 2] = Math.min(spans[n - 2]!, a);
+      spans[n - 1] = Math.max(spans[n - 1]!, b);
+    } else spans.push(a, b);
   }
-  return from === Infinity ? { from: 0, to: 0 } : { from, to };
+  if (spans.length === 0) return { from: 0, to: 0 };
+  // Unir los tramos que se tocan o se cruzan, partiendo del primero (el de vértices más bajos).
+  const order: Array<[number, number]> = [];
+  for (let i = 0; i < spans.length; i += 2) order.push([spans[i]!, spans[i + 1]!]);
+  order.sort((x, y) => x[0] - y[0]);
+  let [from, to] = order[0]!;
+  for (let i = 1; i < order.length; i++) {
+    const [a, b] = order[i]!;
+    if (a > to) break;
+    if (b > to) to = b;
+  }
+  return { from, to };
 }
 
 /**

@@ -8,14 +8,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { concreteRounds, type Item, type Part } from "@loopitalab/pattern-core";
 import { LOOP_BACK, LOOP_BOTH, buildPartMesh, colorizePartMesh, shapeSignature, type PartMesh } from "../src/index.ts";
-import { allFinite, assertMeshEqual, fixtureAPart, fixtureBPart, profileOf, readPart, roundPieceText } from "./support/fixtures.ts";
+import { meshLayoutOf } from "../src/mesh.ts";
+import { allFinite, assertMeshEqual, fixtureAPart, fixtureBPart, profileOf, readPart, roundPieceText, stitchTriangles } from "./support/fixtures.ts";
 
 const mesh = (part: Part, yarns: readonly string[] = ["A", "B", "C"]): PartMesh => buildPartMesh(part, yarns, profileOf(part));
 
-/** Vértices de la vuelta concreta `c` (los puntos de una vuelta son contiguos). */
+/** Vértices de los puntos de la vuelta concreta `c` (los puntos de una vuelta son contiguos; sin el borde con volumen, R2). */
 function roundVertices(m: PartMesh, c: number): number[] {
   const out = new Set<number>();
-  for (let t = 0; t < m.indexCount / 3; t++) {
+  for (let t = 0; t < stitchTriangles(m); t++) {
     const s = m.faceStitch[t]!;
     if (s >= m.roundStart[c]! && s < m.roundStart[c + 1]!) for (let k = 0; k < 3; k++) out.add(m.indices[t * 3 + k]!);
   }
@@ -88,7 +89,7 @@ describe("topología por punto (ADR 0010, sección 3; C-12)", () => {
     assert.equal(vertexCountOf(m, 2), 5 + 20);
     assert.equal(vertexCountOf(m, 3), 3 + 3 + 24);
     // Triángulos: pb 2, mitad de aum 2, dism 3, cad 1.
-    const trisOf = (s: number) => [...m.faceStitch].filter((x) => x === s).length;
+    const trisOf = (s: number) => [...m.faceStitch.subarray(0, stitchTriangles(m))].filter((x) => x === s).length;
     assert.equal(trisOf(0), 2);
     assert.equal(trisOf(m.roundStart[1]!), 2);
     assert.equal(trisOf(m.roundStart[2]!), 3);
@@ -161,12 +162,15 @@ describe("F4-10: mismo conteo en espiral y en vueltas unidas", () => {
     assert.deepEqual(ps.rings, pj.rings);
     const ms = buildPartMesh(spiral, ["A"], ps);
     const mj = buildPartMesh(joined, ["A"], pj);
-    assert.equal(ms.vertexCount, mj.vertexCount);
-    // Los mismos triángulos por punto (el abanico puede partir de otro vértice de arriba, T21).
-    assert.equal(ms.indexCount, mj.indexCount);
-    assert.deepEqual(ms.faceStitch, mj.faceStitch);
+    // Los mismos puntos y triángulos por punto (el abanico puede partir de otro vértice de arriba, T21). El borde
+    // con volumen (R2) es un tubo cerrado en vueltas unidas y lleva dos tapas en espiral (el remate deja una costura mínima).
+    const ls = meshLayoutOf(ms);
+    const lj = meshLayoutOf(mj);
+    assert.equal(ls.stitchVertexCount, lj.stitchVertexCount);
+    assert.equal(ls.stitchIndexCount, lj.stitchIndexCount);
+    assert.deepEqual(ms.faceStitch.subarray(0, ls.stitchIndexCount / 3), mj.faceStitch.subarray(0, lj.stitchIndexCount / 3));
     const zs = new Set(pj.rings.map((r) => Math.fround(r.zCm)));
-    for (let v = 0; v < mj.vertexCount; v++) assert.ok(zs.has(mj.positions[v * 3 + 2]!), "en vueltas unidas, cada vértice está a la altura de su anillo");
+    for (let v = 0; v < lj.stitchVertexCount; v++) assert.ok(zs.has(mj.positions[v * 3 + 2]!), "en vueltas unidas, cada vértice está a la altura de su anillo");
     // En espiral, el tope del primer punto de la V7 está a la altura del anillo 6 y el del último, en el 7.
     const c = 6;
     const tops = roundVertices(ms, c).filter((v) => ms.uvs[v * 2 + 1] === 1);
@@ -230,11 +234,13 @@ describe("hileras (panel plano)", () => {
   it("filas centradas a la altura acumulada, mirando hacia −y", () => {
     const p = profileOf(part);
     assert.ok(p.kind === "panel");
-    for (let v = 0; v < m.vertexCount; v++) {
+    for (let v = 0; v < meshLayoutOf(m).stitchVertexCount; v++) {
       assert.equal(m.positions[v * 3 + 1], 0);
       assert.deepEqual([...m.normals.subarray(v * 3, v * 3 + 3)], [0, -1, 0]);
     }
-    assert.ok(Math.abs(m.bounds.max[2] - p.heightCm) < 1e-6);
+    // El borde con volumen (R2) sobre la última fila sube a lo más medio diámetro de hebra; los costados no tienen borde.
+    const d = 0.35 * (p.rows[0]!.widthCm / p.rows[0]!.stitches);
+    assert.ok(m.bounds.max[2] - p.heightCm > 0 && m.bounds.max[2] - p.heightCm <= d / 2 + 1e-6);
     assert.ok(Math.abs(m.bounds.max[0] - m.bounds.min[0] - p.maxWidthCm) < 1e-6);
     assertWindingMatchesNormals(m, "panel");
   });

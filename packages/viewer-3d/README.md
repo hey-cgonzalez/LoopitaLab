@@ -24,7 +24,7 @@ scene = buildScene({ pattern: editado, metrics: () => metrics, previous: scene.c
 | Exporta | Qué hace |
 |---|---|
 | `buildPartMesh(part, yarnIds, profile, opts?)` | `PartMesh`: `positions`, `normals` (analíticas), `uvs` (0 a 1 por punto), `yarn` (índice de lana por vértice), `loop` (hebra por vértice), `indices`, `faceStitch` (punto de cada triángulo), `roundStart`, `ringPhase`, `vertexCount`, `indexCount`, `bounds`. En cm, inicio en el origen, crece hacia +z |
-| `opts.limit: { roundsDone, stitchesDone }` | 3D parcial del modo tejiendo (fase 6): corta en `roundStart[roundsDone] + stitchesDone`, en puntos **producidos**. Es un prefijo exacto de la malla completa (G7) |
+| `opts.limit: { roundsDone, stitchesDone }` | 3D parcial del modo tejiendo (fase 6): corta en `roundStart[roundsDone] + stitchesDone`, en puntos **producidos**. La geometría de los puntos es un prefijo exacto de la malla completa (G7, enmienda R2: sin el borde, y sin los topes que el remate invisible baja en la completa). Un `limit` que llega al último punto da la pieza completa, con remate |
 | `opts.reuse: { mesh, fromRound }` | Copia el prefijo de una malla anterior de la misma parte. `fromRound` es el índice 0-based de la vuelta concreta editada y funciona como cota: la función verifica qué vueltas siguen iguales (contenido, lanas y perfil) y copia solo esas. Siempre da lo mismo que armar desde cero (G12) |
 | `opts.lod` | Se acepta por contrato; la malla pura no cambia con el nivel de detalle |
 | `colorizePartMesh(mesh, part, yarnIds)` | Reescribe `yarn` en el lugar para una parte con la misma `shapeSignature`. Devuelve `{ from, to }`, los vértices que cambiaron (vacío si ninguno) |
@@ -34,6 +34,7 @@ scene = buildScene({ pattern: editado, metrics: () => metrics, previous: scene.c
 | `profileToSvg(profile, { widthPx?, fill?, title? })` | Silueta como SVG con relleno de color plano (la lana inicial de la parte, que pasa la aplicación). Para sin WebGL2, contexto perdido y sobre `SCENE_HARD_STITCH_CAP` |
 | `AUTO_PLACEMENT_GAP_CM` | 2 cm entre piezas ubicadas de forma automática |
 | `LOOP_BOTH`, `LOOP_FRONT`, `LOOP_BACK` | Valores de `PartMesh.loop` (0, 1, 2) |
+| `RIM_*`, `INVISIBLE_FINISH_*` | Constantes del borde con volumen y del remate (R2, más abajo). **Supuestos, validar con fotos** (`docs/referencia-pb-3d.md` §5) |
 
 Tipos: `PartMesh`, `PartMeshOptions`, `Lod`, `Frame`, `Vec3`, `SurfaceLook`, `SceneInput`, `SceneInstance`, `SceneCache` (opaca), `SceneNote`, `SceneNoteCode`, `SceneResult`, `SceneUpdate`.
 
@@ -54,7 +55,16 @@ Se recorre `expandRound` de cada vuelta concreta con un cursor sobre lo consumid
 - **Espiral**: el anillo es una hélice continua que sube `Δz × k / n` dentro de la vuelta. Desde la V2 también el radio, el giro y la normal van del anillo anterior al suyo (`ringPoint`, T21), así que el final de cada vuelta se toca con el inicio de la siguiente. Antes solo subía la altura: en la línea de inicio de vuelta quedaba una ranura de ancho |Δr| por vuelta (1 cm en el fixture B), que en el cierre de la esfera se veía como una "lengüeta" plana. **Vueltas unidas**: anillos planos. Mismos conteos y mismo perfil en las dos (F4-10).
 - **Giro por anillo** (`ringPhase`): cada anillo gira lo necesario para que, en promedio, la base y el tope de los puntos de la vuelta queden alineados. Sin eso, una vuelta con los aumentos juntos ("aum x5, 8 pb", fixture B) se tuerce: el 1,6 % del área del fixture B quedaba invertida, y con el giro queda en 5·10⁻⁶. Como en la tela, el inicio de vuelta se corre. El abanico de cada punto parte del vértice de arriba a la izquierda, o del de la derecha si la base quedó corrida hacia adelante (T21): con eso no queda área invertida en los fixtures A y B.
 - **Hebra trasera o delantera**: no cambia la forma (C-7). `loop` la marca por vértice para que el backend dibuje la línea de borde en el relieve.
-- **Remate**: la última vuelta queda abierta (F4-35: el cierre va en `finish`, que la malla no dibuja). En espiral es una rampa que sube del anillo anterior al suyo y termina en un escalón del alto de esa vuelta. Sin relleno ni óvalo (C-13).
+- **Orden de los búferes** (R2): primero los vértices e índices de **todos los puntos**, vuelta por vuelta (`roundStart`); después, el borde con volumen. El borde pertenece a la última vuelta incluida, así que el rango de vértices de esa vuelta (resaltado por `gl_VertexID`) sigue siendo contiguo.
+- **Borde con volumen** (R2, `rim.ts`; `docs/referencia-pb-3d.md` §4): en la vuelta abierta, un tubo de sección elíptica de alto ≈ d y grosor radial ≈ 2d (hebra delantera y trasera), centrado en el borde de arriba de los puntos, con una pinza de ≈ 0,2 d en cada límite de punto (la "V acostada"). d = `RIM_YARN_TO_STITCH_RATIO` (0,35, supuesto) × el ancho del punto de la muestra (se deduce del perfil). Sección de `RIM_SECTION_SEGMENTS` (6) lados, `RIM_SAMPLES_PER_STITCH` (3) secciones por punto, inglete en cada límite (sin grietas) y tapas en los extremos de un tramo abierto. Lee los topes de cada punto ya escritos en la malla, así que sigue la hélice, el remate y las hileras. Cada punto tiene sus vértices del tubo, con `faceStitch`, `yarn` y `loop` de su punto; `colorizePartMesh` lo recolorea. uv: u de 0 a 1 por punto a lo largo del tubo; v por largo de arco en la escala del alto de la vuelta, desde donde el tubo entra en la tela, así el relieve no se estira.
+  - **Dónde**: la última vuelta de una pieza en revolución (vueltas unidas: tubo cerrado; espiral: con tapas) y la fila de arriba de un panel. Con `limit` a media vuelta, también lo que sigue abierto de la vuelta anterior (desde donde llegó la base de la vuelta a medias hasta el final), con sus propios `faceStitch`.
+  - **Dónde no**: los costados y la base del panel, y la base de una pieza que empieza con cadeneta en aro (decisión R2: esos bordes son de puntos de todas las filas o de la primera vuelta; un borde al final de la malla rompería el rango contiguo del resaltado por vuelta). Tampoco en anillos muy chicos (apotema menor que 1,5 × el semigrosor del tubo, `RIM_MIN_APOTHEM_RATIO`: 3 o 4 puntos, cierres casi en punta) ni en vueltas muy fruncidas (cuerda de un punto menor que el semigrosor, `RIM_MIN_CHORD_RATIO`), donde el tubo se cruzaría consigo mismo.
+  - **Costo**: 21 vértices y 24 triángulos por punto del borde, más 7 vértices y 6 triángulos por tapa. Fixture A y B (cierre de 6): +140 vértices (+1,9 % y +2,5 %). Un tubo abierto de 18 puntos: +392 vértices.
+- **Remate** (R2, `referencia-pb-3d.md` §3): la última vuelta queda abierta (F4-35: el cierre va en `finish`, que la malla no dibuja). En espiral:
+  - **Pieza completa** (sin `limit`, o con uno que llega al último punto): **remate invisible**. Los últimos `min(INVISIBLE_FINISH_STITCHES, ⌊n/3⌋)` puntos (3, supuesto; 2 en un cierre de 6) bajan de forma continua (smoothstep) hacia el anillo de abajo hasta dejar en la costura `INVISIBLE_FINISH_SEAM_RATIO` (0,1, supuesto) del alto de la vuelta, que el borde tapa: sin escalón. Bajan radio, altura, normal y, si el giro entre anillos es chico, también el giro. No cambia conteos, triángulos ni el perfil. `surfaceFrame` con `{ mesh }` sigue el remate. No hay remate si bajaría con más pendiente que `INVISIBLE_FINISH_MIN_RUN` (vueltas muy fruncidas de un borrador).
+  - **Con `limit` antes del final**: se conserva el escalón del alto de la vuelta y el borde sigue la hélice hasta el punto vivo, con tapa.
+  - **Vueltas unidas y hileras**: no hay escalón, no hay remate.
+  - Sin relleno ni óvalo (C-13).
 - **Hileras**: panel en el plano x–z que mira hacia −y. Las filas impares (índice 0-based) van de derecha a izquierda, para que el color quede donde se tejió. La base de la fila 1 es la propia fila 1.
 
 ## Escena
@@ -135,6 +145,7 @@ SEED=99999 node --test "test/**/*.test.ts"
 - `mesh.test.ts`: topología, F4-10, F4-28, C-7, hileras, borradores, `colorizePartMesh` y `shapeSignature`.
 - `property.test.ts`: G4 a G13 con los documentos v2 al azar del generador de `pattern-core` y muestras al azar. G12 exige que la copia del prefijo se aplique en al menos un cuarto de los casos.
 - `scene.test.ts`: F4-58, anclas, ubicación automática, caché (CA4-P6) y avisos (con C3 y C4 de T21: "ganchillo", zonas por tramos contiguos y "ignora este aviso").
+- `r2-borde.test.ts`: R2. El borde existe solo en la vuelta abierta (y lo que sigue abierto de la anterior con `limit`), cubre cada punto de la última vuelta, sin triángulos degenerados, área invertida ni NaN; remate sin escalón en la pieza completa y escalón con `limit`; lana y `faceStitch` del borde con `colorizePartMesh`; `reuse` sin arrastrar el borde ni el remate; `surfaceFrame` sobre los puntos rematados; resaltado por vuelta sin tocar otras vueltas. Con piezas al azar y documentos v2 al azar.
 - `t21-espiral.test.ts`: hélice continua (sin ranura en la línea de inicio de vuelta), sin área invertida en los fixtures y borde de la última vuelta sin triángulos degenerados ni cruces, también con piezas redondas al azar.
 - `svg.test.ts`: siluetas.
 - `three.test.ts`: backend `three` sin GPU (política, capacidad, atributos en el lugar, tabla por lana, parche del material, relieve procedural, límites entre paquetes) y la escena de R1 con un `WebGLRenderer` falso (`test/support/fake-gl.ts`): entorno antes de `gl.compile`, luces fijas, horneado solo con cambios de geometría, nada en `silhouettes`, sombra fuera de `pick` y `bounds`, `dispose`, contexto restaurado, sombras propias y tone mapping detrás de su opción.
@@ -149,6 +160,16 @@ Medida el 2026-11-14 en un Apple M1 (8 núcleos, 8 GB) con Node 24.16. Son media
 |---|---|---|---|
 | `partProfile`, fixture A | 0,045 ms | 0,1 ms | 3 ms (con `concreteRounds`) |
 | `buildPartMesh`, fixture A (1.800 puntos, 7.254 vértices, 3.654 triángulos) | 0,72 a 0,90 ms | 1,8 ms | 10 ms |
+
+
+Con R2 (borde y remate), medido el 2026-11-28 en otro equipo de desarrollo, alternando procesos con `main` (5 corridas del método de `perf.test.ts`) y en régimen (1.000 llamadas calentadas):
+
+| Paso | `main` | R2 | En régimen, `main` → R2 | Presupuesto del ADR |
+|---|---|---|---|---|
+| `buildPartMesh`, fixture A (R2: 7.394 vértices, 3.810 triángulos) | 0,87 a 0,90 ms | 0,90 a 1,04 ms | — | 10 ms |
+| `buildScene` completa | 2,01 a 2,41 ms | 2,65 a 3,02 ms | 1,53 → 1,70 ms (+11 %) | — (R2-11) |
+| `buildScene` con una parte editada | 0,37 a 0,69 ms | 0,69 a 0,71 ms | 0,27 → 0,30 ms (+11 %) | 3 ms |
+
 | `buildScene` completa (14 instancias, 4.036 puntos) | 1,6 a 1,75 ms | 3,5 ms | — |
 | `buildScene` con una parte editada (1 malla reconstruida, prefijo reutilizado) | 0,41 a 0,50 ms | 1 ms | 3 ms |
 
@@ -158,6 +179,10 @@ Medida el 2026-11-14 en un Apple M1 (8 núcleos, 8 GB) con Node 24.16. Son media
 - Vueltas con puntos de distinto alto no deforman el anillo (sección 1 del ADR).
 - `surfaceFrame` sin `{ mesh }` no conoce `ringPhase`: queda sobre la superficie, pero no necesariamente sobre el punto pedido. `buildScene` siempre pasa la malla del anfitrión.
 - Con un desajuste grande de consumo, o con aumentos o disminuciones extremos (la tela ondula o frunce y el perfil se acota), la superficie de revolución se pliega y parte del área queda invertida. En los fixtures A y B no queda nada invertido.
+- **Borde y remate (R2) son supuestos sin fotos**: d / ancho del punto (0,35), alto ≈ d, grosor ≈ 2d, pinza 0,2 d, 3 puntos de remate y costura de 0,1 del alto (`referencia-pb-3d.md` §5, preguntas 4, 5 y 6). El modelo no sabe cómo se remató la pieza (`finish` es texto): una pieza que se cierra con dism y se cose igual lleva borde sobre el agujero, y el remate con pd (bulto de ≈ d) no se dibuja.
+- El borde no cubre los costados ni la base del panel, ni la base de una cadeneta en aro; no se dibuja en anillos de 3 o 4 puntos ni en vueltas muy fruncidas.
+- Con `limit` a media vuelta, el resaltado de la vuelta anterior no incluye el tramo de borde que sigue abierto sobre ella (va al final de la malla); el de la vuelta a medias sí incluye su borde.
+- Un perfil plano que crece y decrece de golpe (por ejemplo "aum x6" y luego "dism x6") pliega la hélice en espiral: algunos triángulos de la última vuelta quedan de área 0. Es anterior a R2.
 - La última vuelta abierta de un cierre de 6 puntos sube casi recta (el perfil de `pattern-core` mantiene el alto de la vuelta con poco cambio de radio): se ve como un cuello corto sobre el remate.
 - **Escena (R1)**: el suelo es implícito (solo la sombra de contacto, sin plano visible ni reflejos). La sombra es la misma desde cualquier ángulo y no depende de la luz principal; una pieza que flota (ubicada sobre otra) hace sombra en el suelo de la escena, no sobre la pieza de abajo. Con varias piezas en fila, el plano cubre la huella de toda la escena con 256² texeles: con escenas muy anchas la sombra se ve más borrosa. El horneado es síncrono dentro de `setScene` (una pasada de las piezas a 256² y dos desenfoques; 0,1 a 0,3 ms de CPU con el fixture A). Con WebGL por software, el entorno deja una tarea larga de cerca de 1 s en la carga (la espera del primer `setScene` con piezas) y el frame cuesta más (de unos 25 a unos 35–45 ms con el fixture A); con GPU real, sin medir todavía (R7). Un panel plano de pie casi no hace sombra (desde el suelo se ve de canto). Todos los valores son iniciales: R4 los calibra con fotos.
 - **Backend `three`**: `pick` devuelve la vuelta concreta (0-based), no el número visible; la aplicación lo traduce con `concreteRounds`. La captura (`snapshot`) dibuja el lienzo actual escalado (no un render a otra resolución). El resaltado cubre el rango de vértices de la vuelta. El costo con GPU real lo confirma T12 en el equipo de referencia.

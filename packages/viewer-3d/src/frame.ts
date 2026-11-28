@@ -3,7 +3,7 @@
  * `SurfaceAt`). Usa la misma geometría que `buildPartMesh`, así que el ancla cae sobre la malla.
  */
 import type { PartProfile } from "@loopitalab/pattern-core";
-import { panelGeometry, panelX, revolutionGeometry, ringPoint } from "./geometry.ts";
+import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, type FinishSpec } from "./geometry.ts";
 import type { Frame, PartMesh, Vec3 } from "./types.ts";
 
 /** Índice del anillo o fila con ese número visible; si no existe, el más cercano (acotado). */
@@ -51,6 +51,9 @@ const DEFAULT_FRAME = (round: number): Frame => ({
  * Con `opts.mesh` (la malla armada con este perfil) se usa su giro por anillo (`ringPhase`), así
  * el marco cae sobre el punto `stitch` de la malla. Sin ella, el giro es 0: la posición sigue
  * sobre la superficie de revolución, pero el ángulo puede no coincidir con ese punto.
+ *
+ * Con la malla de una pieza en espiral completa, la última vuelta sigue el remate invisible (R2):
+ * el marco de los últimos puntos baja con ellos. Sin la malla no hay remate (no se sabe si está completa).
  */
 export function surfaceFrame(profile: PartProfile, round: number, stitch: number, opts: { mesh?: PartMesh } = {}): Frame {
   if (profile?.kind === "panel") return panelFrame(profile, round, stitch);
@@ -66,9 +69,10 @@ export function surfaceFrame(profile: PartProfile, round: number, stitch: number
   // El ángulo es el del centro del borde de arriba del punto en la malla (promedio de sus dos vértices de
   // tope): en espiral el radio cambia a lo largo de la vuelta y ese centro no cae justo en el ángulo de `f`.
   const phase = opts?.mesh?.ringPhase;
-  const p = ringPoint(g, phase, j, f);
-  const a = n > 0 ? ringPoint(g, phase, j, s.stitch / n) : p;
-  const b = n > 0 ? ringPoint(g, phase, j, (s.stitch + 1) / n) : p;
+  const finish = finishOf(g, opts?.mesh, rings.map((x) => x.stitches));
+  const p = finishedRingPoint(g, phase, finish, j, f);
+  const a = n > 0 ? finishedRingPoint(g, phase, finish, j, s.stitch / n) : p;
+  const b = n > 0 ? finishedRingPoint(g, phase, finish, j, (s.stitch + 1) / n) : p;
   const mx = a.r * Math.cos(a.angle) + b.r * Math.cos(b.angle);
   const my = a.r * Math.sin(a.angle) + b.r * Math.sin(b.angle);
   const angle = Math.hypot(mx, my) > 1e-12 ? Math.atan2(my, mx) : p.angle;
@@ -89,6 +93,18 @@ export function surfaceFrame(profile: PartProfile, round: number, stitch: number
     stitch: s.stitch,
     clamped: picked.clamped || s.clamped,
   };
+}
+
+/**
+ * Remate de la malla, con la misma regla que `buildPartMesh`: la malla tiene todas las vueltas del
+ * perfil y la última completa (sin `limit`, o con uno que llega al final).
+ */
+function finishOf(g: ReturnType<typeof revolutionGeometry>, mesh: PartMesh | undefined, stitches: readonly number[]): FinishSpec | null {
+  const rs = mesh?.roundStart;
+  if (!rs || rs.length !== stitches.length || stitches.length < 2) return null;
+  const R = stitches.length - 1;
+  const n = rs[R]! - rs[R - 1]!;
+  return n === stitches[R] ? invisibleFinish(g, mesh!.ringPhase, n) : null;
 }
 
 function panelFrame(profile: Extract<PartProfile, { kind: "panel" }>, round: number, stitch: number): Frame {

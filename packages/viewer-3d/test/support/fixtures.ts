@@ -12,6 +12,7 @@ import { yarnA, yarnB, yarnC } from "../../../pattern-core/test/support/fixtures
 import { forAll, rng, type Rng } from "../../../pattern-core/test/support/property.ts";
 import { genWrittenV2 } from "../../../pattern-core/test/support/written-gen.ts";
 import type { PartMesh } from "../../src/index.ts";
+import { meshLayoutOf } from "../../src/mesh.ts";
 
 export { FIXTURE_GAUGE, fixtureAPart, fixtureBPart, forAll, genWrittenV2, rng, writtenOf, yarnA, yarnB, yarnC, type Rng };
 
@@ -50,18 +51,44 @@ export function assertMeshEqual(a: PartMesh, b: PartMesh, msg = ""): void {
   assert.deepEqual(a.bounds, b.bounds, `${msg} bounds`);
 }
 
-/** `a` es un prefijo exacto de `b` (mismos vértices, en el mismo orden; G7). */
+/** Triángulos de los puntos (el borde con volumen va después, R2). */
+export const stitchTriangles = (m: PartMesh): number => meshLayoutOf(m).stitchIndexCount / 3;
+
+/**
+ * G7 (enmienda R2): la geometría de los **puntos** de la malla parcial `a` es un prefijo exacto de la
+ * de la completa `b` (mismos vértices, en el mismo orden, mismos triángulos). Dos excepciones, por
+ * diseño: el borde con volumen va después de los puntos y depende de dónde quedó abierta la pieza
+ * (no es parte del prefijo), y en la vuelta del remate invisible de `b` los vértices de **tope** de
+ * los puntos que bajan (desde `finishFrom`) pueden tener otra posición y otra normal (en `a` la
+ * pieza está a medias y conserva el escalón). uv, lana, hebra, índices y `faceStitch` coinciden siempre.
+ */
 export function assertMeshPrefix(a: PartMesh, b: PartMesh, msg = ""): void {
-  const v = a.vertexCount;
-  const ix = a.indexCount;
-  assert.ok(v <= b.vertexCount && ix <= b.indexCount, `${msg} más grande que la completa`);
-  assert.deepEqual(a.positions, b.positions.subarray(0, v * 3), `${msg} positions`);
-  assert.deepEqual(a.normals, b.normals.subarray(0, v * 3), `${msg} normals`);
-  assert.deepEqual(a.uvs, b.uvs.subarray(0, v * 2), `${msg} uvs`);
-  assert.deepEqual(a.yarn, b.yarn.subarray(0, v), `${msg} yarn`);
-  assert.deepEqual(a.loop, b.loop.subarray(0, v), `${msg} loop`);
-  assert.deepEqual(a.indices, b.indices.subarray(0, ix), `${msg} indices`);
-  assert.deepEqual(a.faceStitch, b.faceStitch.subarray(0, ix / 3), `${msg} faceStitch`);
+  const la = meshLayoutOf(a);
+  const lb = meshLayoutOf(b);
+  const v = la.stitchVertexCount;
+  const ix = la.stitchIndexCount;
+  assert.ok(v <= lb.stitchVertexCount && ix <= lb.stitchIndexCount, `${msg} más grande que la completa`);
+  assert.deepEqual(a.uvs.subarray(0, v * 2), b.uvs.subarray(0, v * 2), `${msg} uvs`);
+  assert.deepEqual(a.yarn.subarray(0, v), b.yarn.subarray(0, v), `${msg} yarn`);
+  assert.deepEqual(a.loop.subarray(0, v), b.loop.subarray(0, v), `${msg} loop`);
+  assert.deepEqual(a.indices.subarray(0, ix), b.indices.subarray(0, ix), `${msg} indices`);
+  assert.deepEqual(a.faceStitch.subarray(0, ix / 3), b.faceStitch.subarray(0, ix / 3), `${msg} faceStitch`);
+  // Primer vértice de los puntos que el remate de `b` bajó.
+  let vf = lb.stitchVertexCount;
+  for (let t = 0; t < lb.stitchIndexCount / 3; t++) {
+    if (b.faceStitch[t]! < lb.finishFrom) continue;
+    for (let k = 0; k < 3; k++) vf = Math.min(vf, b.indices[t * 3 + k]!);
+  }
+  const head = Math.min(v, vf);
+  assert.deepEqual(a.positions.subarray(0, head * 3), b.positions.subarray(0, head * 3), `${msg} positions`);
+  assert.deepEqual(a.normals.subarray(0, head * 3), b.normals.subarray(0, head * 3), `${msg} normals`);
+  for (let w = head; w < v; w++) {
+    if (b.uvs[w * 2 + 1] === 1) continue; // tope de un punto rematado
+    for (let k = 0; k < 3; k++) {
+      assert.equal(a.positions[w * 3 + k], b.positions[w * 3 + k], `${msg} positions (base de un punto rematado, vértice ${w})`);
+      assert.equal(a.normals[w * 3 + k], b.normals[w * 3 + k], `${msg} normals (base de un punto rematado, vértice ${w})`);
+    }
+  }
 }
 
 export const allFinite = (xs: ArrayLike<number>): boolean => {
