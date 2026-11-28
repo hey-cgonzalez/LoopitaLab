@@ -306,12 +306,32 @@ describe("escena e iluminación (R1)", () => {
   const headText = roundPieceText("Cabeza", 6, 6, 4);
   const sceneOf = (texts: string[], previous?: ReturnType<typeof buildScene>["cache"]) =>
     buildScene({ pattern: withYarns(texts.map((t, i) => readPart(t, `p${i}`))), metrics: () => METRICS, ...(previous ? { previous } : {}) });
+  /** Programador manual del horneado diferido (R1-15): `run()` corre lo pendiente, como si el hilo quedara libre. */
+  const manualIdle = () => {
+    let queue: Array<() => void> = [];
+    return {
+      schedule: (fn: () => void) => {
+        queue.push(fn);
+        return () => void (queue = queue.filter((x) => x !== fn));
+      },
+      run: () => {
+        const q = queue;
+        queue = [];
+        for (const fn of q) fn();
+      },
+      get size() {
+        return queue.length;
+      },
+    };
+  };
   const mount = (o: { shadowMap?: boolean; toneMapping?: "canvas" | "aces" | "agx" } = {}) => {
     const f = fakeGl();
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 1000);
-    const r = createThreeRenderer({ gl: f.gl, scene, camera, invalidate: () => {}, ...o });
-    return { f, scene, camera, r };
+    const idle = manualIdle();
+    let frames = 0;
+    const r = createThreeRenderer({ gl: f.gl, scene, camera, invalidate: () => void frames++, scheduleIdle: idle.schedule, ...o });
+    return { f, scene, camera, r, idle, frames: () => frames };
   };
   const contactRenders = (calls: ReturnType<typeof fakeGl>["calls"]) => calls.filter((c) => (c.name === "render" || c.name === "setRenderTarget") && c.renderTarget?.texture.name.startsWith("loopita-contact"));
   const byName = (scene: THREE.Scene, name: string) => scene.getObjectByName(name) as THREE.Mesh | THREE.DirectionalLight | undefined;
@@ -424,7 +444,7 @@ describe("escena e iluminación (R1)", () => {
   });
 
   it("la sombra se hornea al cambiar la geometría y no con aspectos, vista previa, resaltado, A/B, nivel de detalle ni recoloreo", () => {
-    const { f, scene, r } = mount();
+    const { f, scene, r, idle } = mount();
     const pattern = withYarns([readPart(headText, "p0")]);
     const s1 = buildScene({ pattern, metrics: () => METRICS });
     r.setScene(s1, looks);
@@ -456,12 +476,42 @@ describe("escena e iluminación (R1)", () => {
     r.setScene(s3, looks);
     assert.equal(r.stats().contactShadowBakes, 1, "sin horneados nuevos");
     assert.deepEqual(contactRenders(f.since()), [], "ni un dibujo a la textura de la sombra");
-    // Cambiar la forma sí la hornea, una vez.
+    // Cambiar la forma sí la hornea, una vez, cuando el hilo queda libre (R1-15).
     r.setScene(sceneOf([roundPieceText("Cabeza", 6, 7, 4)], s3.cache), looks);
+    assert.equal(r.stats().contactShadowBakes, 1, "no dentro de la edición");
+    assert.equal(r.stats().contactShadowPending, true);
+    idle.run();
     assert.equal(r.stats().contactShadowBakes, 2);
-    // Una oreja más (otra parte) también.
+    assert.equal(r.stats().contactShadowPending, false);
+    // Una oreja más (otra parte) también, y al momento: es otra escena.
     r.setScene(sceneOf([roundPieceText("Cabeza", 6, 7, 4), roundPieceText("Oreja", 6, 2, 2)]), looks);
     assert.equal(r.stats().contactShadowBakes, 3);
+  });
+
+  it("después de una edición la sombra se hornea fuera de la edición, y varias ediciones seguidas se juntan (R1-15)", () => {
+    const { f, r, idle, frames } = mount();
+    r.setScene(sceneOf([headText]), looks);
+    assert.equal(r.stats().contactShadowBakes, 1, "la primera escena se hornea al momento");
+    f.mark();
+    for (const plateau of [5, 6, 7, 8]) r.setScene(sceneOf([roundPieceText("Cabeza", 6, plateau, 4)]), looks);
+    assert.deepEqual(contactRenders(f.since()), [], "ningún dibujo de la sombra dentro de las ediciones");
+    assert.equal(idle.size, 1, "un solo horneado programado");
+    const before = frames();
+    idle.run();
+    assert.equal(r.stats().contactShadowBakes, 2, "las cuatro ediciones, un horneado");
+    assert.equal(contactRenders(f.since()).filter((c) => c.name === "render").length, 3);
+    assert.equal(frames(), before + 1, "pide un frame para mostrar la sombra nueva");
+    // Pasar a siluetas o liberar cancela lo pendiente.
+    r.setScene(sceneOf([roundPieceText("Cabeza", 6, 9, 4)]), looks);
+    assert.equal(idle.size, 1);
+    r.setScene({ instances: sceneOf([headText]).instances, stitchCount: SCENE_HARD_STITCH_CAP + 1 }, looks);
+    assert.equal(idle.size, 0);
+    assert.equal(r.stats().contactShadowPending, false);
+    r.setScene(sceneOf([headText]), looks);
+    r.setScene(sceneOf([roundPieceText("Cabeza", 6, 9, 4)]), looks);
+    assert.equal(idle.size, 1);
+    r.dispose();
+    assert.equal(idle.size, 0);
   });
 
   it("modo siluetas: no hornea ni dibuja nada y oculta la sombra; al volver, la hornea otra vez", () => {

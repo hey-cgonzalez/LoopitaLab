@@ -114,6 +114,18 @@ export const FILL_LIGHT_INTENSITY = 0.3;
 
 /** Lado, en texeles, de la textura de la sombra de contacto (como máximo 256, plan R1). Valor inicial, calibrar en R4. */
 export const CONTACT_SHADOW_RESOLUTION = 256;
+/**
+ * Cuánto tiempo sin ediciones de forma (ms) espera el horneado de la sombra antes de rehacerse (enmienda R1-15): una
+ * ráfaga de ediciones se junta en un horneado al final, y la GPU no lo hace mientras la usuaria escribe (en la CI,
+ * con WebGL por software, el horneado de 60.900 puntos por tecla demoraba la respuesta del editor). Valor inicial,
+ * calibrar en R4.
+ */
+export const CONTACT_SHADOW_SETTLE_MS = 600;
+/**
+ * Tope de espera (ms) del horneado diferido de la sombra después de una edición (`requestIdleCallback`, enmienda
+ * R1-15): si el hilo no queda libre antes, se hornea igual. Valor inicial, calibrar en R4.
+ */
+export const CONTACT_SHADOW_IDLE_TIMEOUT_MS = 1000;
 /** Opacidad máxima de la sombra de contacto (donde la pieza toca el suelo). Valor inicial, calibrar en R4. */
 export const CONTACT_SHADOW_OPACITY = 0.5;
 /** Desenfoque de cada una de las dos pasadas (horizontal y vertical), en texeles. Valor inicial, calibrar en R4. */

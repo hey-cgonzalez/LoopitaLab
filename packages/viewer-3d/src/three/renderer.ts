@@ -16,6 +16,8 @@ import {
   FILL_LIGHT_INTENSITY,
   KEY_LIGHT_DIRECTION,
   KEY_LIGHT_INTENSITY,
+  CONTACT_SHADOW_IDLE_TIMEOUT_MS,
+  CONTACT_SHADOW_SETTLE_MS,
   MAX_YARNS,
   SHADOW_MAP_ENABLED,
   SHADOW_MAP_SIZE,
@@ -96,6 +98,8 @@ export interface RendererStats {
   contactShadow: boolean;
   /** Tiempo de CPU del último horneado de la sombra (ms, sin esperar a la GPU); 0 si no hubo. */
   lastContactShadowMs: number;
+  /** Hay un horneado de la sombra programado para cuando el hilo esté libre (después de una edición). */
+  contactShadowPending: boolean;
 }
 
 export interface AmigurumiRenderer {
@@ -137,6 +141,12 @@ export interface ThreeRendererOptions {
   shadowMap?: boolean;
   /** Tone mapping. Por omisión, `TONE_MAPPING` (`"canvas"`: no se toca el del lienzo). */
   toneMapping?: "canvas" | "aces" | "agx";
+  /**
+   * Programa trabajo para cuando la edición se asiente y devuelve cómo cancelarlo. Lo usa el horneado de la sombra
+   * después de una edición (enmienda R1-15). Por omisión, `CONTACT_SHADOW_SETTLE_MS` sin ediciones nuevas y después
+   * `requestIdleCallback` (con `CONTACT_SHADOW_IDLE_TIMEOUT_MS`). Las pruebas pasan uno manual.
+   */
+  scheduleIdle?: (fn: () => void) => () => void;
 }
 
 interface PartEntry {
@@ -162,6 +172,27 @@ function waitForGpu(gl: THREE.WebGLRenderer): void {
   } catch {
     // sin lectura posible (contexto perdido): no se espera
   }
+}
+
+/**
+ * Espera a que la geometría se asiente (`CONTACT_SHADOW_SETTLE_MS` sin ediciones nuevas: cada edición cancela y vuelve
+ * a programar) y después a que el hilo quede libre (`requestIdleCallback` con `CONTACT_SHADOW_IDLE_TIMEOUT_MS`, o
+ * `setTimeout` donde no existe).
+ */
+function defaultScheduleIdle(fn: () => void): () => void {
+  const g = globalThis as unknown as {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  let idle: number | null = null;
+  const settle = setTimeout(() => {
+    if (typeof g.requestIdleCallback === "function") idle = g.requestIdleCallback(fn, { timeout: CONTACT_SHADOW_IDLE_TIMEOUT_MS });
+    else fn();
+  }, CONTACT_SHADOW_SETTLE_MS);
+  return () => {
+    clearTimeout(settle);
+    if (idle !== null) g.cancelIdleCallback?.(idle);
+  };
 }
 
 /**
@@ -320,7 +351,30 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       entry.buffers.dispose();
     }
     parts.clear();
+    cancelPendingScenery();
     contact.hide();
+  };
+
+  // Horneado diferido (enmienda R1-15): después de una edición, la sombra se rehace cuando la geometría se asienta y
+  // el hilo queda libre, nunca dentro de la edición. Una ráfaga de ediciones se junta en un solo horneado.
+  const scheduleIdle = opts.scheduleIdle ?? defaultScheduleIdle;
+  let cancelScenery: (() => void) | null = null;
+  const cancelPendingScenery = () => {
+    cancelScenery?.();
+    cancelScenery = null;
+  };
+  const scheduleScenery = () => {
+    cancelPendingScenery();
+    cancelScenery = scheduleIdle(() => {
+      cancelScenery = null;
+      if (disposed || parts.size === 0) return;
+      refreshScenery();
+      invalidate();
+    });
+  };
+  /** Si hay un horneado pendiente, lo hace ya (antes de una captura). */
+  const flushScenery = () => {
+    if (cancelScenery && parts.size > 0) refreshScenery();
   };
 
   const allMeshes = (): THREE.Mesh[] => {
@@ -343,6 +397,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
 
   /** Sombra de contacto y luces según la geometría actual. Solo la llama `setScene` cuando cambió la geometría. */
   const refreshScenery = () => {
+    cancelPendingScenery();
     const box = worldBox();
     const layout = box.isEmpty() ? null : contactShadowLayout(box.min.toArray(), box.max.toArray());
     const meshes = allMeshes();
@@ -456,12 +511,15 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       // La sombra de contacto se hornea solo si cambió la geometría: partes nuevas, quitadas o rearmadas, copias
       // agregadas o quitadas, o matrices distintas. `recolored` y `kept` no la tocan.
       let geometryChanged = false;
+      // Otra escena (partes nuevas o quitadas): la sombra se hornea ya. Una edición de piezas que ya estaban: se
+      // difiere (R1-15).
+      let partsChanged = false;
       for (const [partId, entry] of parts) {
         if (byPart.has(partId)) continue;
         for (const m of entry.meshes) root.remove(m);
         entry.buffers.dispose();
         parts.delete(partId);
-        geometryChanged = true;
+        geometryChanged = partsChanged = true;
       }
       for (const [partId, list] of byPart) {
         const mesh = list[0]!.mesh;
@@ -470,7 +528,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
           const buffers = new PartBuffers(mesh);
           entry = { buffers, meshes: [] };
           parts.set(partId, entry);
-          geometryChanged = true;
+          geometryChanged = partsChanged = true;
           counters.partsUploaded++;
           counters.attributesMarked += buffers.lastUpload.attributes;
           counters.bytesMarked += buffers.lastUpload.bytes;
@@ -523,7 +581,10 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
           m.matrixWorldNeedsUpdate = true;
         });
       }
-      if (geometryChanged) refreshScenery();
+      if (geometryChanged) {
+        if (partsChanged || !contact.plane.visible) refreshScenery();
+        else scheduleScenery();
+      }
       refreshHighlightRange();
       refreshMaterials();
       applyPixelRatio(policy.maxPixelRatio);
@@ -591,6 +652,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     },
 
     async snapshot({ width, height, footer }) {
+      flushScenery(); // la captura lleva la sombra de la geometría actual
       gl.render(scene, camera);
       const src = gl.domElement;
       const out = document.createElement("canvas");
@@ -652,6 +714,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         environment: scene.environment === environment,
         contactShadow: contact.plane.visible,
         lastContactShadowMs,
+        contactShadowPending: cancelScenery !== null,
       };
     },
 
@@ -673,6 +736,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       if (disposed) return;
       disposed = true;
       gl.domElement?.removeEventListener?.("webglcontextrestored", onContextRestored);
+      cancelPendingScenery();
       clearParts();
       scene.remove(root, scenery);
       scene.background = previousBackground;

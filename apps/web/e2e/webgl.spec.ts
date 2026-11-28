@@ -31,7 +31,7 @@ test("Chromium entrega un contexto WebGL y dibuja un triángulo", async ({ page 
  */
 type Api = Visor3dDevApi;
 type Stats = {
-  visor: { programs: number; programNames: string[]; calls: number; triangles: number; attributesMarked: number; stitches: number; mode: string; lod: string; contactShadowBakes: number; contactShadow: boolean; environment: boolean; lastContactShadowMs: number };
+  visor: { programs: number; programNames: string[]; calls: number; triangles: number; attributesMarked: number; stitches: number; mode: string; lod: string; contactShadowBakes: number; contactShadow: boolean; environment: boolean; lastContactShadowMs: number; contactShadowPending: boolean };
   controlador: { buildScene: number; partsBuilt: number; partsRecolored: number };
 };
 /** Programas de la escena (R1): la sombra de contacto (`SCENERY_PROGRAM_NAMES` de `viewer-3d/three`). */
@@ -107,13 +107,18 @@ test("visor 3D: dibuja, el aviso de prototipo está visible y cambiar el aspecto
   expect(r1.controlador.partsBuilt).toBe(r0.controlador.partsBuilt);
   expect(r1.controlador.partsRecolored).toBe(r0.controlador.partsRecolored + 1);
   expect(r1.visor.contactShadowBakes, "recolorear no hornea la sombra").toBe(r0.visor.contactShadowBakes);
-  // Cambiar la forma sí la hornea (una vez por edición).
+  // Cambiar la forma sí la hornea, pero fuera de la edición: cuando el hilo queda libre (R1-15). Ediciones seguidas
+  // se juntan, así que hay entre 1 y 6 horneados, y ninguno queda pendiente al final.
   const ms: number[] = [];
   for (let i = 0; i < 6; i++) {
     await call(page, (a) => a.editToPaint());
     ms.push((await stats(page)).visor.lastContactShadowMs);
   }
-  expect((await stats(page)).visor.contactShadowBakes).toBe(r0.visor.contactShadowBakes + 6);
+  await expect.poll(async () => (await stats(page)).visor.contactShadowPending, { message: "horneado pendiente" }).toBe(false);
+  const baked = (await stats(page)).visor.contactShadowBakes - r0.visor.contactShadowBakes;
+  expect(baked).toBeGreaterThanOrEqual(1);
+  expect(baked).toBeLessThanOrEqual(6);
+  console.log(`[r1] horneados para 6 ediciones: ${baked}`);
   console.log(`[r1] horneado de la sombra (CPU, ms): ${ms.map((x) => x.toFixed(2)).join(", ")}`);
 });
 
