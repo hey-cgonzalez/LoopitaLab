@@ -10,8 +10,19 @@
  *   buildPartMesh 0,72 a 0,94 ms (7.254 vértices, 3.654 triángulos), buildScene completa del
  *   escenario 1,6 a 1,75 ms (14 instancias, 4.036 puntos) y buildScene con una parte editada
  *   0,41 a 0,50 ms. Se registra el doble, como en `stitch-render`, para un equipo de gama media
- *   o un runner de CI. Los presupuestos del ADR (10 ms para la malla, 3 ms para la escena)
- *   quedan holgados incluso al triple.
+ *   o un runner de CI.
+ * - Con R2 (borde con volumen y remate; `docs/enmiendas/adr-0010-r2.md`, R2-10 y R2-11), medido el
+ *   2026-11-28 en otro equipo, alternando procesos con `main` (5 corridas de este método):
+ *   buildPartMesh del fixture A sin cambio (0,90 a 1,04 ms frente a 0,87 a 0,90; 7.394 vértices,
+ *   3.810 triángulos); buildScene completa 2,65 a 3,02 ms frente a 2,01 a 2,41 ms; con una parte
+ *   editada 0,69 a 0,71 ms frente a 0,37 a 0,69 ms. En régimen (1.000 llamadas ya calentadas) la
+ *   diferencia es menor: completa 1,70 frente a 1,53 ms (+11 %), con una edición 0,30 frente a
+ *   0,27 ms; lo demás es calentamiento del JIT en esta prueba corta.
+ * - Lo que queda holgado y lo que no: la malla (10 ms) y la escena con una edición (3 ms, sección
+ *   6 del ADR) siguen holgadas aun al triple de lo medido. La escena **completa** ya no lo está: su
+ *   mediana en esta prueba llega a 3 ms. No tiene presupuesto propio en el ADR (se arma al abrir o
+ *   al cambiar la muestra, no por edición); R2-11 propone dejarlo escrito. La guardia la compara
+ *   con `REFERENCE_MS.scene` (3,5 ms) por `FACTOR`, y pasa.
  * - Para ajustar la tolerancia en un equipo lento sin tocar la referencia:
  *   `VIEWER_3D_PERF_FACTOR=5 node --test test/perf.test.ts`. En CI (variable `CI`), 6.
  */

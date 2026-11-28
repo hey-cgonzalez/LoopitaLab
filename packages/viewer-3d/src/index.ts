@@ -4,6 +4,8 @@
  */
 export { buildPartMesh, colorizePartMesh, shapeSignature } from "./mesh.ts";
 export { surfaceFrame } from "./frame.ts";
+export { INVISIBLE_FINISH_MIN_RUN, INVISIBLE_FINISH_SEAM_RATIO, INVISIBLE_FINISH_STITCHES } from "./geometry.ts";
+export { RIM_DEPTH_YARNS, RIM_HEIGHT_YARNS, RIM_MIN_APOTHEM_RATIO, RIM_MIN_CHORD_RATIO, RIM_MIN_PIECE_SPAN, RIM_PINCH_YARNS, RIM_SAMPLES_PER_STITCH, RIM_SECTION_SEGMENTS, RIM_YARN_TO_STITCH_RATIO } from "./rim.ts";
 export { AUTO_PLACEMENT_GAP_CM, buildScene } from "./scene.ts";
 export { SILHOUETTE_FALLBACK_HEX, profileToSvg, type ProfileSvgOptions } from "./svg.ts";
 export {
