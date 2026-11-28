@@ -34,8 +34,52 @@ export const RIM_MIN_APOTHEM_RATIO = 1.5;
  * borrador, `strain` cerca de 3 o más en punto bajo) el tubo es más ancho que el punto y no se dibuja borde.
  */
 export const RIM_MIN_CHORD_RATIO = 1;
-/** Trozo mínimo de un punto (fracción de su ancho) que lleva borde; uno más chico no se dibuja. */
+/**
+ * Trozo mínimo de un punto (fracción de su ancho) que lleva borde; uno más chico no se dibuja. Es un piso: un trozo
+ * parcial junto a un inglete además tiene que cumplir `rimPieceFits` (R2-D2).
+ */
 export const RIM_MIN_PIECE_SPAN = 0.05;
+/**
+ * Holgura del trozo frente a su inglete (R2-D2): la sección inclinada del inglete se mete en el trozo hasta
+ * `semigrosor × sin(α/2) / max(½, cos(α/2))` a lo largo de su tangente, y la sección del medio está en la mitad del
+ * trozo, así que el trozo tiene que medir por lo menos el doble de eso por esta holgura. Con 1 la cuenta ya deja margen:
+ * usa el semigrosor sin pinza, y en un límite de punto (donde está el inglete) la pinza deja el semieje en 0,8 d, así
+ * que el inglete llega como mucho al 40 % del trozo. Con más holgura se pierde el borde de cierres de 5 y 6 puntos con
+ * remate (el remate quiebra el borde hasta ≈ 110°) que no se cruzan.
+ */
+export const RIM_MITER_CLEARANCE = 1;
+/**
+ * Quiebre máximo entre dos trozos seguidos del borde, como coseno del ángulo entre sus tangentes (R2-D1). Un anillo
+ * regular de 3 puntos quiebra 120° (coseno −0,5); con la espiral, un poco más. Con 135° (coseno ≈ −0,71) sobra para
+ * eso, y deja fuera los topes que vuelven casi sobre sí mismos de un borrador con giros grandes, donde el inglete ya no
+ * se puede estirar lo necesario (se acota a 2 veces) y el tubo se cruza.
+ */
+export const RIM_MAX_BEND_COS = Math.cos((135 * Math.PI) / 180);
+
+/**
+ * Cuánto se mete en el trozo, a lo largo de su tangente, la sección del inglete de un límite con quiebre de coseno
+ * `cosAlpha` (entre las tangentes de los dos trozos), para un tubo de semigrosor `half` (el semieje mayor). Es el
+ * mismo inglete de `writeRim`: estiramiento `1 / max(½, cos(α/2))` a lo largo de la dirección del quiebre.
+ */
+export function rimMiterReach(cosAlpha: number, half: number): number {
+  const c = Math.min(1, Math.max(-1, Number.isFinite(cosAlpha) ? cosAlpha : 1));
+  // Más allá del quiebre máximo el tubo se dobla sobre sí mismo (topes que van y vuelven): no cabe en ningún largo.
+  if (c < RIM_MAX_BEND_COS) return Infinity;
+  const cosHalf = Math.sqrt((1 + c) / 2);
+  const sinHalf = Math.sqrt((1 - c) / 2);
+  return (half * sinHalf) / Math.max(0.5, cosHalf);
+}
+
+/**
+ * Si un trozo de largo `lengthCm` (en cm, a lo largo de su tangente) con un inglete en cada extremo de quiebre
+ * `cosAlphas` cabe sin que la sección del inglete cruce la del medio (R2-D2, "ninguna sección cruza a la siguiente").
+ * Un extremo sin inglete (tapa) no se pasa: su sección es perpendicular al trozo.
+ */
+export function rimPieceFits(lengthCm: number, half: number, cosAlphas: readonly number[]): boolean {
+  let reach = 0;
+  for (const c of cosAlphas) reach = Math.max(reach, rimMiterReach(c, half));
+  return lengthCm >= 2 * RIM_MITER_CLEARANCE * reach;
+}
 
 const SEG = RIM_SECTION_SEGMENTS;
 const S = RIM_SAMPLES_PER_STITCH;
@@ -172,6 +216,32 @@ function frame(c: V3, t: V3, nApprox: V3, up: V3 | undefined, u: number): Sectio
 }
 
 const scale = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+
+/**
+ * Normal aproximada en la fracción `u` del trozo. Si las normales de sus dos topes, vistas en el plano de la sección
+ * (sin su parte a lo largo del trozo), apuntan a lados opuestos (un perfil que se dobla sobre sí mismo, R2-D1), se
+ * interpola con la del segundo invertida: el promedio crudo pasaría por cero y daría una dirección cualquiera. En un
+ * anillo de pocos puntos las normales radiales de los dos topes difieren mucho, pero su parte en ese plano es la misma
+ * (la apotema): ahí no se invierte nada. El signo final lo pone `align`.
+ */
+function normalAt(g: PieceGeom, u: number): V3 {
+  const a = dot(g.n0, g.t);
+  const c = dot(g.n1, g.t);
+  const n1 = dot(g.n0, g.n1) - a * c < 0 ? scale(g.n1, -1) : g.n1;
+  return unit(lerp(g.n0, n1, u), g.n0);
+}
+
+/**
+ * Continuidad del marco a lo largo del tramo (R2-D1): si la normal de la sección `s` apunta al lado opuesto de la de
+ * la sección anterior `prev`, se gira 180° alrededor de la tangente (n y m cambian de signo). La sección es simétrica
+ * respecto de su centro, así que la forma del tubo es la misma; lo que cambia es que el vértice k de una sección se une
+ * con el vértice k de la siguiente del mismo lado, y no con el opuesto (que cruzaría el tubo por dentro y daría vuelta
+ * sus caras). El sentido de giro (m × n) no cambia, así que el orden de los triángulos sigue valiendo.
+ */
+function align(s: Section, prev: Section): Section {
+  if (dot(s.n, prev.n) >= 0) return s;
+  return { ...s, n: scale(s.n, -1), m: scale(s.m, -1) };
+}
 
 /**
  * Escribe el borde de los tramos `paths` desde el vértice `v` y el índice `ix`. Devuelve los
@@ -343,9 +413,28 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
           const g = geo[i === 0 ? 0 : n - 1]!;
           const piece = pieces[i === 0 ? 0 : n - 1]!;
           const u = i === 0 ? piece.u0 : piece.u1;
-          bounds.push(frame(lerp(g.p0, g.p1, u), g.t, unit(lerp(g.n0, g.n1, u), g.n0), path.up, u));
+          bounds.push(frame(lerp(g.p0, g.p1, u), g.t, normalAt(g, u), path.up, u));
         }
       } else bounds.push(joint(i));
+    }
+    // Secciones del medio de cada trozo y continuidad del marco en el orden del tramo (R2-D1): cada sección toma el
+    // signo de la anterior. Un límite lo comparten dos trozos, así que se alinea una sola vez.
+    const mids: Section[][] = [];
+    for (let i = 0; i < n; i++) {
+      const piece = pieces[i]!;
+      const g = geo[i]!;
+      let prev = bounds[i]!;
+      const row: Section[] = [];
+      for (let k = 1; k < S - 1; k++) {
+        const u = piece.u0 + ((piece.u1 - piece.u0) * k) / (S - 1);
+        prev = align(frame(lerp(g.p0, g.p1, u), g.t, normalAt(g, u), path.up, u), prev);
+        row.push(prev);
+      }
+      mids.push(row);
+      // En un tramo cerrado el último límite es el primero (`bounds[n]` es otra copia de `joint(0)`): también se alinea
+      // con la sección de antes. Si quedó con el signo contrario al del inicio, los vértices coinciden igual (la sección
+      // es simétrica respecto de su centro), así que no hay grieta.
+      bounds[i + 1] = align(bounds[i + 1]!, prev);
     }
 
     for (let i = 0; i < n; i++) {
@@ -358,10 +447,7 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
         // Los extremos usan el marco compartido del límite (con la u de este punto); los del medio, uno propio.
         if (k === 0) rows[k] = putSection(bounds[i]!, piece.u0, y, lp);
         else if (k === S - 1) rows[k] = putSection(bounds[i + 1]!, piece.u1, y, lp);
-        else {
-          const u = piece.u0 + ((piece.u1 - piece.u0) * k) / (S - 1);
-          rows[k] = putSection(frame(lerp(g.p0, g.p1, u), g.t, unit(lerp(g.n0, g.n1, u), g.n0), path.up, u), u, y, lp);
-        }
+        else rows[k] = putSection(mids[i]![k - 1]!, mids[i]![k - 1]!.u, y, lp);
       }
       // Con m = ±(n × t): m × n = ±t. Con +, (A, B, A+1) mira hacia afuera.
       const out = dot(cross(bounds[i]!.m, bounds[i]!.n), g.t) >= 0;
