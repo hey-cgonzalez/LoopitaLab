@@ -150,7 +150,11 @@ SEED=99999 node --test "test/**/*.test.ts"
 - `svg.test.ts`: siluetas.
 - `three.test.ts`: backend `three` sin GPU (política, capacidad, atributos en el lugar, tabla por lana, parche del material, relieve procedural, límites entre paquetes) y la escena de R1 con un `WebGLRenderer` falso (`test/support/fake-gl.ts`): entorno antes de `gl.compile`, luces fijas, horneado solo con cambios de geometría, nada en `silhouettes`, sombra fuera de `pick` y `bounds`, `dispose`, contexto restaurado, sombras propias y tone mapping detrás de su opción.
 - `t20-hostiles.test.ts`: `buildScene` con los documentos hostiles de la revisión T20 (`pattern-core/test/support/hostile.ts`) en menos de 50 ms (100 en CI; `T20_TIME_FACTOR`), `PART_TOO_LARGE` por parte y por documento, y "un rango da la misma malla que sus vueltas escritas una por una".
-- `perf.test.ts`: guardia CA4-P6. Falla si `partProfile`, `buildPartMesh` (fixture A) o `buildScene` (escenario de referencia, completa y con una parte editada) superan 3 veces la referencia (6 en CI; `VIEWER_3D_PERF_FACTOR` la cambia).
+- `perf.test.ts`: guardia CA4-P6. Falla si el **mínimo** de hasta 200 muestras de `partProfile`, `buildPartMesh` (fixture A) o `buildScene` (escenario de referencia, completa y con una parte editada) supera 3 veces la referencia (6 en CI; `VIEWER_3D_PERF_FACTOR` la cambia). Usa el mínimo y no la mediana porque el ruido de la máquina solo suma tiempo (G-E6); informa mínimo y mediana. Con `node --expose-gc` fuerza GC entre lotes (opcional).
+
+### Rendimiento: método de la guardia
+
+El mínimo de las muestras es robusto ante procesos vecinos y runners compartidos. Con 20 procesos ocupados sobre 8 núcleos, la mediana de un lote hacía fallar 13 de 60 ejecuciones; con el mínimo, 0 de 360. Sensibilidad: falla cuando el costo sostenido sube unas 6 a 8 veces (factor 3); un aumento de ×2 no cruza los topes, que son el doble de lo medido por el factor.
 
 ### Referencia de rendimiento (R4-19)
 
