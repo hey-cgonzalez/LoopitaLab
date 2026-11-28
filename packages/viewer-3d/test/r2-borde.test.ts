@@ -407,3 +407,106 @@ describe("R2: color, faceStitch, reuse y resaltado", () => {
     );
   });
 });
+
+/*
+ * QA de R2 (revisión dirigida): `limit` a media vuelta conserva el escalón en todos los puntos vivos y el borde
+ * sigue la hélice hasta el último; `reuse` desde una malla armada con `limit` (el modo tejiendo avanza punto a punto)
+ * no arrastra el borde ni el tramo abierto de la vuelta anterior.
+ */
+describe("QA R2: escalón con limit a media vuelta y reuse desde mallas con limit", () => {
+  it("tubo en espiral con limit a media vuelta: sin remate, escalón ≈ alto de la vuelta en cada punto vivo y borde hasta el último", () => {
+    forAll(
+      "QA-R2-escalon",
+      (r) => ({ b: r.int(5, 9), m: r.int(2, 5), plateau: r.int(2, 6), cut: r.next(), metrics: r.bool(0.5) ? METRICS : genMetrics(r) }),
+      ({ b, m, plateau, cut, metrics }) => {
+        const part = readPart(roundPieceText("T", b, m, plateau).split("\n").filter((l) => !l.includes("dism")).join("\n"));
+        const profile = profileOf(part, metrics);
+        assert.ok(profile.kind === "revolution" && profile.spiral);
+        const full = buildPartMesh(part, YARNS, profile);
+        const R = full.roundStart.length - 1;
+        const n = full.roundStart[R]! - full.roundStart[R - 1]!;
+        assert.equal(n, full.roundStart[R - 1]! - full.roundStart[R - 2]!, "las dos últimas vueltas son de la meseta");
+        const live = 1 + Math.floor(cut * (n - 1)); // 1 a n − 1 puntos de la última vuelta
+        const lim = buildPartMesh(part, YARNS, profile, { limit: { roundsDone: R - 1, stitchesDone: live } });
+        const L = meshLayoutOf(lim);
+        const end = lim.roundStart.at(-1)!;
+        assert.equal(end, full.roundStart[R - 1]! + live);
+        assert.equal(L.finishFrom, end, "con limit a media vuelta no hay remate");
+        assertRimClean(lim, metrics.stitchWidthCm, "limit a media vuelta");
+        const { right } = topsOf(lim);
+        // Escalón: el tope de cada punto vivo queda a una vuelta del tope del punto de abajo (misma posición en la vuelta
+        // anterior). La vuelta avanza por el meridiano del perfil: hacia arriba en un tubo, hacia afuera en un disco plano.
+        const rings = profile.rings;
+        const ringStep = (j: number) => Math.hypot(rings[j]!.radiusCm - rings[j - 1]!.radiusCm, rings[j]!.zCm - rings[j - 1]!.zCm);
+        const step = Math.min(ringStep(R), ringStep(R - 1));
+        for (let s = full.roundStart[R - 1]!; s < end; s++) {
+          const gap = dist(pos(lim, right[s]!), pos(lim, right[s - n]!));
+          assert.ok(gap >= 0.5 * step, `punto ${s}: escalón ${gap} frente a una vuelta (${step})`);
+        }
+        // El borde cubre cada punto vivo y, de la vuelta anterior, lo que sigue abierto; y sube hasta el tope del último.
+        const [from, to] = rimTriangles(lim);
+        assert.ok(to > from, "hay borde");
+        const seen = new Set<number>();
+        let nearLast = Infinity;
+        const lastTop = pos(lim, right[end - 1]!);
+        for (let t = from; t < to; t++) {
+          const s = lim.faceStitch[t]!;
+          seen.add(s);
+          if (s === end - 1) for (let k = 0; k < 3; k++) nearLast = Math.min(nearLast, dist(pos(lim, lim.indices[t * 3 + k]!), lastTop));
+        }
+        for (let s = full.roundStart[R - 1]!; s < end; s++) assert.ok(seen.has(s), `el punto vivo ${s} no tiene borde`);
+        const open = [...seen].filter((s) => s < full.roundStart[R - 1]!);
+        assert.ok(open.every((s) => s >= full.roundStart[R - 2]! + live - 1), "el tramo abierto es el de la vuelta anterior, después del punto vivo");
+        // La vuelta anterior lleva su tramo abierto salvo que su anillo sea demasiado chico o fruncido para el tubo
+        // (la misma regla que "cada punto de la última vuelta tiene su tramo de borde").
+        const half = RIM_YARN_TO_STITCH_RATIO * metrics.stitchWidthCm;
+        const rPrev = Math.min(rings[R - 1]!.radiusCm, rings[R - 2]!.radiusCm);
+        const prevSmall = rPrev * Math.cos(Math.PI / n) < RIM_MIN_APOTHEM_RATIO * half || 2 * rPrev * Math.sin(Math.PI / n) < RIM_MIN_CHORD_RATIO * half;
+        if (!prevSmall) {
+          assert.ok(open.length > 0, "la vuelta anterior lleva su tramo abierto");
+          assert.ok(open.includes(full.roundStart[R - 1]! - 1), "el tramo abierto llega al final de la vuelta anterior");
+        }
+        // El tubo (grosor 2d, alto d) envuelve el tope del último punto vivo: sigue la hélice hasta ahí.
+        const d = RIM_YARN_TO_STITCH_RATIO * metrics.stitchWidthCm;
+        assert.ok(nearLast <= 1.5 * d, `el borde del último punto vivo queda a ${nearLast} de su tope (d = ${d})`);
+      },
+      150,
+    );
+  });
+
+  it("reuse desde una malla con limit (a media vuelta) es igual a armar desde cero, con otro limit o completa", () => {
+    forAll(
+      "QA-R2-reuse-limit",
+      (r) => ({ doc: genSavable(r), metrics: genMetrics(r), l1: { roundsDone: r.int(0, 30), stitchesDone: r.int(0, 40) }, l2: r.bool(0.3) ? null : { roundsDone: r.int(0, 30), stitchesDone: r.int(0, 40) } }),
+      ({ doc, metrics, l1, l2 }) => {
+        for (const part of doc.parts) {
+          const profile = profileOf(part, metrics);
+          const old = buildPartMesh(part, YARNS, profile, { limit: l1 });
+          const opts = l2 ? { limit: l2 } : {};
+          const scratch = buildPartMesh(part, YARNS, profile, opts);
+          assertMeshEqual(buildPartMesh(part, YARNS, profile, { ...opts, reuse: { mesh: old, fromRound: 1e9 } }), scratch, "reuse desde limit");
+          // Y al revés: desde la completa (rematada) hacia la que tiene limit.
+          assertMeshEqual(buildPartMesh(part, YARNS, profile, { limit: l1, reuse: { mesh: scratch, fromRound: 1e9 } }), buildPartMesh(part, YARNS, profile, { limit: l1 }), "reuse hacia limit");
+        }
+      },
+      120,
+    );
+  });
+
+  it("modo tejiendo: avanzar punto a punto con reuse por la última vuelta del fixture B da la misma malla que desde cero", () => {
+    const part = fixtureBPart();
+    const profile = profileOf(part);
+    const full = buildPartMesh(part, YARNS, profile);
+    const R = full.roundStart.length - 1;
+    const n = full.roundStart[R]! - full.roundStart[R - 1]!;
+    let prev = buildPartMesh(part, YARNS, profile, { limit: { roundsDone: R - 1, stitchesDone: 0 } });
+    for (let k = 1; k <= n; k++) {
+      const limit = { roundsDone: R - 1, stitchesDone: k };
+      const next = buildPartMesh(part, YARNS, profile, { limit, reuse: { mesh: prev, fromRound: 1e9 } });
+      assertMeshEqual(next, buildPartMesh(part, YARNS, profile, { limit }), `punto ${k} de ${n}`);
+      prev = next;
+    }
+    // El último paso es la pieza completa, con el remate.
+    assertMeshEqual(prev, full, "al terminar, la malla es la completa");
+  });
+});
