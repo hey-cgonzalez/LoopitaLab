@@ -9,8 +9,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { STITCHES, concreteRounds, expandRound, partDimensions, recommendedLimitUsage, type Item, type Part, type StitchCode, type WrittenPattern } from "@loopitalab/pattern-core";
-import { buildPartMesh, buildScene, colorizePartMesh, profileToSvg, shapeSignature, surfaceFrame, type PartMesh } from "../src/index.ts";
-import { reusedRoundsOf } from "../src/mesh.ts";
+import { RIM_YARN_TO_STITCH_RATIO, buildPartMesh, buildScene, colorizePartMesh, profileToSvg, shapeSignature, surfaceFrame, type PartMesh } from "../src/index.ts";
+import { meshLayoutOf, reusedRoundsOf } from "../src/mesh.ts";
 import { METRICS, allFinite, assertMeshEqual, assertMeshPrefix, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, roundPieceText, type Rng } from "./support/fixtures.ts";
 
 const YARNS = ["A", "B", "C"];
@@ -171,7 +171,7 @@ describe("G4 a G7 y G10: malla de cada parte", () => {
     const one = buildPartMesh(part, YARNS, profile, { limit: { roundsDone: 10, stitchesDone: 1 } });
     assert.equal(one.roundStart.at(-1), full.roundStart[10]! + 1);
     const upTo10 = buildPartMesh(part, YARNS, profile, { limit: { roundsDone: 10, stitchesDone: 0 } });
-    assert.equal(one.vertexCount, upTo10.vertexCount + 4, "un pb más: un cuadrilátero");
+    assert.equal(meshLayoutOf(one).stitchVertexCount, meshLayoutOf(upTo10).stitchVertexCount + 4, "un pb más: un cuadrilátero");
     assertMeshPrefix(one, full);
   });
 });
@@ -288,19 +288,38 @@ describe("G11: partDimensions coincide con bounds (± el alto de una vuelta)", (
     const mesh = buildPartMesh(part, YARNS, profile);
     const dims = partDimensions(profile);
     const s = profile.kind === "revolution" ? Math.max(0, ...profile.rings.map((x) => x.heightCm)) : Math.max(0, ...profile.rows.map((x) => x.heightCm));
-    const { min, max } = mesh.bounds;
-    assert.ok(Math.abs(max[2] - min[2] - dims.heightCm) <= s + 1e-5, `alto ${max[2] - min[2]} frente a ${dims.heightCm}`);
+    // Enmienda R2: G11 vale para la geometría de los puntos; el borde con volumen (grosor 2d centrado en la tela, alto d)
+    // sobresale a lo más d (diámetro de la hebra) por lado en cada eje (`bounds` lo incluye).
+    const d = RIM_YARN_TO_STITCH_RATIO * m.stitchWidthCm;
+    const sv = meshLayoutOf(mesh).stitchVertexCount;
+    const box3 = (from: number, to: number) => {
+      const min = [Infinity, Infinity, Infinity];
+      const max = [-Infinity, -Infinity, -Infinity];
+      for (let v = from; v < to; v++) for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k]!, mesh.positions[v * 3 + k]!);
+        max[k] = Math.max(max[k]!, mesh.positions[v * 3 + k]!);
+      }
+      return { min, max };
+    };
+    const { min, max } = box3(0, sv);
+    assert.ok(Math.abs(max[2]! - min[2]! - dims.heightCm) <= s + 1e-5, `alto ${max[2]! - min[2]!} frente a ${dims.heightCm}`);
+    const all = mesh.bounds;
+    for (let k = 0; k < 3; k++) {
+      assert.ok(all.min[k]! <= min[k]! && all.max[k]! >= max[k]!, "bounds incluye los puntos");
+      assert.ok(min[k]! - all.min[k]! <= d + 1e-5 && all.max[k]! - max[k]! <= d + 1e-5, `el borde sobresale más de d en el eje ${k}`);
+    }
     if (profile.kind === "panel") {
-      assert.ok(Math.abs(max[0] - min[0] - dims.widthCm) <= 1e-5);
+      assert.ok(Math.abs(max[0]! - min[0]! - dims.widthCm) <= 1e-5);
+      assert.ok(Math.abs(all.max[0] - all.min[0] - dims.widthCm) <= 1e-5, "sin borde en los costados del panel");
       return;
     }
     // Diámetro: el radio de los vértices llega al máximo del perfil; la caja, salvo el muestreo del polígono.
     let maxR = 0;
-    for (let v = 0; v < mesh.vertexCount; v++) maxR = Math.max(maxR, Math.hypot(mesh.positions[v * 3]!, mesh.positions[v * 3 + 1]!));
+    for (let v = 0; v < sv; v++) maxR = Math.max(maxR, Math.hypot(mesh.positions[v * 3]!, mesh.positions[v * 3 + 1]!));
     assert.ok(Math.abs(2 * maxR - dims.widthCm) <= 1e-4, `diámetro ${2 * maxR} frente a ${dims.widthCm}`);
     const widest = profile.rings.reduce((a, b) => (b.radiusCm > a.radiusCm ? b : a));
     const sampling = widest.radiusCm * (1 - Math.cos(Math.PI / Math.max(1, widest.stitches)));
-    const box = Math.max(max[0] - min[0], max[1] - min[1]);
+    const box = Math.max(max[0]! - min[0]!, max[1]! - min[1]!);
     assert.ok(box <= dims.widthCm + 1e-4 && box >= dims.widthCm - sampling - s - 1e-4, `caja ${box} frente a ${dims.widthCm}`);
   }
 

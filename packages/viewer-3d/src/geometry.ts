@@ -3,7 +3,7 @@
  * que un ancla caiga exactamente sobre la malla del anfitrión. Todo sale del perfil de
  * `pattern-core` (`partProfile`): aquí no se cuenta nada (regla de oro 2).
  */
-import type { PanelProfile, RevolutionProfile } from "@loopitalab/pattern-core";
+import type { PanelProfile, PartProfile, RevolutionProfile } from "@loopitalab/pattern-core";
 
 export const TWO_PI = Math.PI * 2;
 
@@ -134,6 +134,122 @@ export function ringTurn(g: RingGeometry, phase: ArrayLike<number> | undefined, 
   const pj = finite(phase?.[j] ?? 0);
   if (!g.spiral || j < 2) return f + pj;
   return f + pj - phaseStep(finite(phase?.[j - 1] ?? 0), pj) * (1 - f);
+}
+
+// ------------------------------------------------------------------ remate (R2, referencia-pb-3d §3)
+
+/**
+ * Puntos del final de la última vuelta que bajan en el remate invisible (supuesto, validar con
+ * fotos: `referencia-pb-3d.md` §3 da "2 a 3", la técnica de alturas decrecientes "2 a 4"). Se
+ * acota a un tercio de la vuelta, para que en un cierre de 6 puntos no baje media vuelta.
+ */
+export const INVISIBLE_FINISH_STITCHES = 3;
+
+/**
+ * Parte del alto de la vuelta que queda en la costura después del remate invisible (supuesto).
+ * No es 0 para que el último punto no se vuelva un triángulo degenerado; el borde con volumen
+ * (alto ≈ d) lo tapa, así que no se ve como escalón.
+ */
+export const INVISIBLE_FINISH_SEAM_RATIO = 0.1;
+
+/**
+ * Pendiente máxima del remate: el tramo que baja (arco de los últimos puntos) tiene que medir por lo menos
+ * esto por lo que baja. Con 0,25, a lo más unos 76°: alcanza para puntos altos (un pa baja ≈ 3 anchos de punto
+ * en 1 a 3 puntos). En una vuelta muy fruncida (cientos de puntos en un anillo chico, un borrador) los últimos
+ * puntos son tan angostos que el borde bajaría casi en vertical y el tubo del borde se doblaría: ahí no hay
+ * remate (el escalón de una vuelta así ya es mínimo frente a la pieza).
+ */
+export const INVISIBLE_FINISH_MIN_RUN = 0.25;
+
+/** Remate invisible de la última vuelta en espiral: anillo de arriba y fracción de la vuelta desde la que baja. */
+export interface FinishSpec {
+  /** Anillo de arriba de la última vuelta (`count − 1`). */
+  ring: number;
+  /** Fracción de la vuelta (0 a 1) desde la que los topes bajan. */
+  from: number;
+  /** Parte del alto de la vuelta que queda en la costura (f = 1). */
+  residual: number;
+  /**
+   * Si el giro también baja hacia el anillo de abajo. Solo cuando el giro entre anillos es chico frente al tramo
+   * que baja: con un giro grande (borradores muy sesgados) el borde retrocedería; entonces bajan solo el radio,
+   * la altura y la normal.
+   */
+  angle: boolean;
+}
+
+/**
+ * Remate invisible de una pieza en espiral **completa** cuya última vuelta produce `n` puntos, o
+ * `null` si no aplica (vueltas unidas, sin una vuelta anterior real, menos de 3 puntos, o una vuelta tan
+ * fruncida que el remate bajaría con más pendiente que `INVISIBLE_FINISH_MIN_RUN`). Los
+ * últimos `min(INVISIBLE_FINISH_STITCHES, ⌊n/3⌋)` puntos bajan de forma continua hasta dejar el
+ * borde casi a la altura del inicio de la vuelta: sin escalón. No cambia conteos ni el perfil.
+ */
+export function invisibleFinish(g: RingGeometry, phase: ArrayLike<number> | undefined, n: number): FinishSpec | null {
+  const j = g.count - 1;
+  if (!g.spiral || j < 2 || !(n >= 3)) return null;
+  const k = Math.min(INVISIBLE_FINISH_STITCHES, Math.floor(n / 3));
+  if (k < 1) return null;
+  const run = ((TWO_PI * k) / n) * Math.min(g.r[j]!, g.r[j - 1]!);
+  const drop = Math.hypot(g.r[j]! - g.r[j - 1]!, g.z[j]! - g.z[j - 1]!);
+  if (run < INVISIBLE_FINISH_MIN_RUN * drop) return null;
+  const at = (i: number) => finite(phase?.[i] ?? 0);
+  const skew = Math.max(Math.abs(phaseStep(at(j - 1), at(j))), Math.abs(phaseStep(at(j - 2), at(j - 1))));
+  return { ring: j, from: (n - k) / n, residual: INVISIBLE_FINISH_SEAM_RATIO, angle: skew <= (0.5 * k) / n };
+}
+
+const finishScratch: RingPoint = { r: 0, angle: 0, z: 0, nr: 0, nz: 0 };
+
+/**
+ * `ringPoint` con el remate invisible: en el anillo `finish.ring`, desde `finish.from`, el punto
+ * baja hacia el anillo de abajo en la misma fracción (radio, altura, giro y normal), dejando la
+ * parte `k` del alto del punto, con `k` de 1 (en `from`) a `residual` (en f = 1). En f = 1 el
+ * anillo de abajo es justo el inicio del borde de la última vuelta, así que el borde se cierra
+ * sin escalón. Lo usan la malla y `surfaceFrame`, así un ancla cae sobre la malla rematada.
+ */
+export function finishedRingPoint(g: RingGeometry, phase: ArrayLike<number> | undefined, finish: FinishSpec | null, j: number, f: number, out?: RingPoint): RingPoint {
+  const p = ringPoint(g, phase, j, f, out);
+  if (!finish || j !== finish.ring || !(f > finish.from)) return p;
+  // Suave en los dos extremos (smoothstep): el quiebre del borde se reparte entre los puntos que bajan.
+  const x = Math.min(1, (f - finish.from) / (1 - finish.from));
+  const lambda = x * x * (3 - 2 * x);
+  const k = 1 - lambda * (1 - finish.residual);
+  const q = ringPoint(g, phase, j - 1, f, finishScratch);
+  if (finish.angle) {
+    const ta = ringTurn(g, phase, j, f);
+    const tb = ringTurn(g, phase, j - 1, f);
+    p.angle = TWO_PI * (tb + phaseStep(tb, ta) * k);
+  }
+  p.r = q.r + (p.r - q.r) * k;
+  p.z = q.z + (p.z - q.z) * k;
+  const nr = q.nr + (p.nr - q.nr) * k;
+  const nz = q.nz + (p.nz - q.nz) * k;
+  const len = Math.sqrt(nr * nr + nz * nz);
+  if (len > 1e-12) {
+    p.nr = nr / len;
+    p.nz = nz / len;
+  }
+  return p;
+}
+
+/**
+ * Ancho del punto de la muestra, en cm, deducido del perfil (el perfil no lo guarda): en
+ * revolución, `strain × 2π × radio / puntos` de cualquier anillo con radio (es `stitchWidthCm`,
+ * por cómo `partProfile` calcula `strain`); en hileras, `ancho / puntos`. 0 si no se puede.
+ */
+export function stitchWidthOf(profile: PartProfile): number {
+  if (profile?.kind === "panel") {
+    for (const row of Array.isArray(profile.rows) ? profile.rows : []) {
+      const w = row?.stitches > 0 ? row.widthCm / row.stitches : 0;
+      if (Number.isFinite(w) && w > 0) return w;
+    }
+    return 0;
+  }
+  for (const ring of Array.isArray(profile?.rings) ? profile.rings : []) {
+    if (!(ring?.radiusCm > 0) || !(ring.stitches > 0)) continue;
+    const w = (ring.strain * TWO_PI * ring.radiusCm) / ring.stitches;
+    if (Number.isFinite(w) && w > 0) return w;
+  }
+  return 0;
 }
 
 /** Filas de un panel (`construction: "flat"`). */
