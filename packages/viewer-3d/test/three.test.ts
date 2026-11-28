@@ -256,9 +256,9 @@ describe("material (sección 6b; enmienda V-2)", () => {
     assert.equal(a.shader.vertexShader, b.shader.vertexShader);
   });
 
-  it("el relieve es procedural (sin archivos de imagen) y simétrico entre las dos patas de la V", () => {
+  it("el relieve es procedural (sin archivos de imagen) y simétrico entre las dos patas de la V (sin cabos: R3)", () => {
     const n = 16;
-    const h = stitchHeightField(n);
+    const h = stitchHeightField(n, { plies: 0 });
     assert.ok(h.every(Number.isFinite));
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) assert.ok(Math.abs(h[y * n + x]! - h[y * n + (n - 1 - x)]!) < 1e-6);
     const tex = createStitchNormalMap(n);

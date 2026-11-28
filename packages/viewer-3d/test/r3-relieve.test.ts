@@ -25,10 +25,13 @@ import {
   PB_GROOVE_H,
   PB_LEG_BOTTOM,
   PB_LEG_TOP,
-  PB_LEG_WIDTH,
+  PB_LEG_H,
+  PB_LEG_WIDTH_BOTTOM,
+  PB_LEG_WIDTH_TOP,
   PB_TOP_LOOPS_V,
   PLY_COUNT,
   PLY_DEPTH,
+  PLY_LAY_DEG,
   PROGRAM_CACHE_KEYS,
   PartBuffers,
   SPIRAL_LEAN_STITCHES_PER_ROUND,
@@ -93,8 +96,36 @@ describe("campo de alturas del pb por el derecho (R3, referencia §1.2)", () => 
     for (let x = 0; x < N; x++) assert.ok(Math.abs(h[x]! - h[(N - 1) * N + x]!) <= step + 1e-6, `columna ${x}: salto en v`);
   });
 
-  it("simétrico entre las dos hebras de la V (E2 es el espejo de E1)", () => {
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) assert.ok(Math.abs(h[y * N + x]! - h[y * N + (N - 1 - x)]!) < 1e-5);
+  it("simétrico entre las dos hebras de la V (E2 es el espejo de E1); los cabos, con la misma torsión en las dos, solo lo rompen dentro de su amplitud", () => {
+    const smooth = stitchHeightField(N, { plies: 0 });
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) assert.ok(Math.abs(smooth[y * N + x]! - smooth[y * N + (N - 1 - x)]!) < 1e-5);
+    const amp = PLY_DEPTH * (PB_LEG_H - PB_FLOOR_H) + 1e-5;
+    let asym = 0;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) asym = Math.max(asym, Math.abs(h[y * N + x]! - h[y * N + (N - 1 - x)]!));
+    assert.ok(asym > 0 && asym <= amp, `asimetría ${asym} (tope ${amp})`);
+  });
+
+  it("tela densa: menos del 25 % del punto queda en el fondo E0, y el máximo del campo es la cresta de las patas", () => {
+    for (const n of [N, STITCH_NORMAL_MAP_SIZE]) {
+      const f = n === N ? h : stitchHeightField(n);
+      let floor = 0;
+      let max = 0;
+      for (const x of f) {
+        if (x < PB_FLOOR_H + 0.01) floor++;
+        max = Math.max(max, x);
+      }
+      assert.ok(floor / f.length < 0.25, `${n}²: fondo ${(100 * floor) / f.length} %`);
+      assert.ok(max <= PB_LEG_H + 1e-6 && max > PB_LEG_H - 0.005, `${n}²: máximo ${max}`);
+    }
+  });
+
+  it("las patas se ensanchan hacia arriba: arriba casi tocan a las del punto vecino (a 0,08) y abajo se funden", () => {
+    assert.ok(PB_LEG_WIDTH_TOP > PB_LEG_WIDTH_BOTTOM);
+    // Borde exterior de la pata izquierda arriba y de la derecha del punto vecino (corrida un punto).
+    const gap = PB_LEG_TOP[0] - PB_LEG_WIDTH_TOP / 2 - (1 - PB_LEG_TOP[0] + PB_LEG_WIDTH_TOP / 2 - 1);
+    assert.ok(Math.abs(gap - 0.08) < 1e-9, `separación ${gap}`);
+    // Abajo, entre las dos patas (sobre el vértice) no hay fondo.
+    for (const v of [0.12, 0.18]) assert.ok(stitchHeightAt(0.5, v, { plies: 0 }) > PB_FLOOR_H + 0.3, `v ${v}`);
   });
 
   it("la fila de lazadas del tope (E3) es más alta que el fondo (E0)", () => {
@@ -138,37 +169,51 @@ describe("campo de alturas del pb por el derecho (R3, referencia §1.2)", () => 
     }
   });
 
-  it("cabos: estrías a lo largo de la hebra, PLY_COUNT cabos de baja amplitud; sin cabos, la hebra es lisa", () => {
-    // Recorre la hebra izquierda de borde a borde, perpendicular a su eje, en la mitad de su largo, y compara con la
-    // hebra lisa: el cociente de alturas sobre el fondo marca las estrías entre cabos.
+  it("cabos: PLY_COUNT cabos de baja amplitud con estrías en hélice (cruzan la hebra en diagonal); sin cabos, la hebra es lisa", () => {
+    // Cortes perpendiculares al eje de la hebra izquierda en dos alturas. El cociente de alturas sobre el fondo (con
+    // cabos / lisa) marca las estrías; cada mínimo cae donde lo predice la hélice: N (s + a lo largo × tan(lay) / r + 1) / 2
+    // entero, con s la distancia al eje en radios. Solo la mitad de afuera (lejos del surco y de la otra pata).
     const A = 0.9;
     const [bx, by] = PB_LEG_BOTTOM;
     const [tx, ty] = PB_LEG_TOP;
-    const cx = (bx + tx) / 2;
-    const cy = ((by + ty) / 2) * A;
     const dx = tx - bx;
     const dy = (ty - by) * A;
     const len = Math.hypot(dx, dy);
     const [nx, ny] = [-dy / len, dx / len];
-    const r = PB_LEG_WIDTH / 2;
-    const q: number[] = [];
-    const lisa: number[] = [];
-    for (let i = 0; i <= 400; i++) {
-      const s = -0.9 + (1.8 * i) / 400;
-      const [u, v] = [cx + s * r * nx, (cy + s * r * ny) / A];
-      const h0 = stitchHeightAt(u, v, { plies: 0 }) - PB_FLOOR_H;
-      lisa.push(h0);
-      q.push((stitchHeightAt(u, v) - PB_FLOOR_H) / h0);
+    const lay = Math.tan((PLY_LAY_DEG * Math.PI) / 180);
+    const firstGroove: number[] = [];
+    for (const t0 of [0.45, 0.7]) {
+      const r = PB_LEG_WIDTH_BOTTOM / 2 + ((PB_LEG_WIDTH_TOP - PB_LEG_WIDTH_BOTTOM) / 2) * t0;
+      const along = t0 * len;
+      const [cx, cy] = [bx + t0 * dx, by * A + t0 * dy];
+      const xs: number[] = [];
+      const q: number[] = [];
+      const lisa: number[] = [];
+      for (let i = 0; i <= 600; i++) {
+        const sr = -0.3 + (1.2 * i) / 600;
+        const [u, v] = [cx + sr * r * nx, (cy + sr * r * ny) / A];
+        const h0 = stitchHeightAt(u, v, { plies: 0 }) - PB_FLOOR_H;
+        xs.push(sr);
+        lisa.push(h0);
+        q.push((stitchHeightAt(u, v) - PB_FLOOR_H) / h0);
+      }
+      let crests = 0;
+      for (let i = 1; i + 1 < lisa.length; i++) if (lisa[i]! > lisa[i - 1]! && lisa[i]! >= lisa[i + 1]!) crests++;
+      assert.ok(crests <= 1, "sin cabos: a lo más una cresta");
+      const minima: number[] = [];
+      for (let i = 1; i + 1 < q.length; i++) if (q[i]! < q[i - 1]! && q[i]! <= q[i + 1]!) minima.push(xs[i]!);
+      assert.ok(minima.length >= 2, `t ${t0}: ${minima.length} estrías`);
+      for (const m of minima) {
+        const phase = (PLY_COUNT * (m + (along * lay) / r + 1)) / 2;
+        assert.ok(Math.abs(phase - Math.round(phase)) < 0.06, `t ${t0}: estría en s = ${m}, fase ${phase}`);
+      }
+      for (let k = 1; k < minima.length; k++) assert.ok(Math.abs(minima[k]! - minima[k - 1]! - 2 / PLY_COUNT) < 0.03, "separación de un cabo");
+      const lo = Math.min(...q);
+      assert.ok(lo >= 1 - PLY_DEPTH - 1e-9 && lo < 1 - PLY_DEPTH / 2, `amplitud baja: ${lo}`);
+      firstGroove.push(minima[0]!);
     }
-    let maxLisa = 0;
-    for (let i = 1; i + 1 < lisa.length; i++) if (lisa[i]! > lisa[i - 1]! && lisa[i]! >= lisa[i + 1]!) maxLisa++;
-    assert.equal(maxLisa, 1, "sin cabos: una sola cresta");
-    let grooves = 0;
-    for (let i = 1; i + 1 < q.length; i++) if (q[i]! < q[i - 1]! && q[i]! <= q[i + 1]!) grooves++;
-    assert.equal(grooves, PLY_COUNT - 1, "estrías entre cabos (sin contar los bordes)");
-    const lo = Math.min(...q);
-    assert.ok(lo >= 1 - PLY_DEPTH - 1e-9 && lo < 1, `amplitud baja: ${lo}`);
-    assert.ok(PLY_COUNT >= 2);
+    // En diagonal: la estría se corre a lo ancho al avanzar por la hebra.
+    assert.ok(Math.abs(firstGroove[0]! - firstGroove[1]!) > 0.02, `misma posición en las dos alturas: ${firstGroove}`);
   });
 
   it("cavidad: en [0, 1], más oscura en el fondo y el surco que en la cresta de las hebras", () => {
@@ -249,9 +294,10 @@ describe("deriva de la espiral (R3, referencia §2): infraestructura con 0 por d
       ({ u, v, lean }) => {
         const sheared = stitchHeightAt(u, v, { lean });
         assert.ok(Math.abs(sheared - stitchHeightAt(u + lean * (v - 0.5), v)) < 1e-9);
-        // Espejo: con el signo invertido, el campo es el reflejo en u (el pb es simétrico).
-        const mirrored = stitchHeightAt(1 - u, v, { lean: spiralLean(lean, { handedness: "left" }) });
-        assert.ok(Math.abs(sheared - mirrored) < 1e-6, `u ${u} v ${v}`);
+        // Espejo: con el signo invertido, el campo es el reflejo en u (el pb sin cabos es simétrico).
+        const plain = stitchHeightAt(u, v, { lean, plies: 0 });
+        const mirrored = stitchHeightAt(1 - u, v, { lean: spiralLean(lean, { handedness: "left" }), plies: 0 });
+        assert.ok(Math.abs(plain - mirrored) < 1e-6, `u ${u} v ${v}`);
       },
       100,
     );

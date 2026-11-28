@@ -89,37 +89,43 @@ export const PB_ASPECT_H_OVER_W = 0.9;
 /** E0, fondo entre hebras: H. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
 export const PB_FLOOR_H = 0.1;
 /** E1, hebra izquierda de la V: eje de abajo (u, v). E2 es su espejo (1 − u). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_LEG_BOTTOM: readonly [number, number] = [0.42, 0.1];
-/** E1, hebra izquierda de la V: eje de arriba (u, v). Con h/w = 0,9 queda inclinada ≈ 17,6° de la vertical, abierta hacia arriba. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_LEG_TOP: readonly [number, number] = [0.26, 0.66];
-/** E1 y E2: ancho de la cápsula, en anchos de punto (rango 0,22 a 0,34). Supuesto, validar con fotos (referencia-pb-3d §5, preguntas 3 y 4). */
-export const PB_LEG_WIDTH = 0.26;
+export const PB_LEG_BOTTOM: readonly [number, number] = [0.43, 0.1];
+/** E1, hebra izquierda de la V: eje de arriba (u, v). Con h/w = 0,9 queda inclinada ≈ 16,5° de la vertical, abierta hacia arriba. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_LEG_TOP: readonly [number, number] = [0.27, 0.7];
+/**
+ * E1 y E2: ancho de la pata abajo (en el vértice), en anchos de punto. La pata se ensancha linealmente hacia arriba: en
+ * un amigurumi apretado la tela se ve densa, las V llenan el punto y se tocan con las vecinas. Supuesto, validar con
+ * fotos (referencia-pb-3d §5, preguntas 3 y 4).
+ */
+export const PB_LEG_WIDTH_BOTTOM = 0.36;
+/** E1 y E2: ancho de la pata arriba; casi toca a la del punto vecino (quedan a 0,08). Supuesto, validar con fotos (referencia-pb-3d §5, preguntas 3 y 4). */
+export const PB_LEG_WIDTH_TOP = 0.46;
 /** E1 y E2: H de la cresta. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
 export const PB_LEG_H = 0.75;
 /** E2v, vértice donde se juntan las dos hebras: centro (u, v). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_VERTEX_CENTER: readonly [number, number] = [0.5, 0.08];
+export const PB_VERTEX_CENTER: readonly [number, number] = [0.5, 0.1];
 /** E2v: H de la cresta. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_VERTEX_H = 0.6;
+export const PB_VERTEX_H = 0.7;
 /** E2v: radio del domo, en anchos de punto (la referencia no lo da). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_VERTEX_RADIUS = 0.12;
+export const PB_VERTEX_RADIUS = 0.2;
 /** E3, fila de lazadas del tope: centro en v. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_TOP_LOOPS_V = 0.86;
-/** E3: semialto en v (de 0,72 a 1,0). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_TOP_LOOPS_HALF = 0.14;
+export const PB_TOP_LOOPS_V = 0.88;
+/** E3: semialto en v (de 0,71 a 1,05: monta sobre la base de la vuelta siguiente). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_TOP_LOOPS_HALF = 0.17;
 /**
  * E3: inclinación de cada uno de sus dos lóbulos de media anchura respecto de la horizontal, en grados. El lóbulo
  * izquierdo sube hacia el centro del punto y el derecho baja (el signo tampoco tiene fuente). Supuesto, validar con fotos
  * (referencia-pb-3d §5, pregunta 3).
  */
-export const PB_TOP_LOOPS_TILT_DEG = 10;
-/** E3: H de la cresta (el más incierto: subir a 0,8 si las fotos muestran la fila muy marcada). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_TOP_LOOPS_H = 0.5;
+export const PB_TOP_LOOPS_TILT_DEG = 6;
+/** E3: H de la cresta (el más incierto: subir a 0,8 si las fotos muestran la fila muy marcada). Las patas montan sobre E3 (se toma el máximo). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
+export const PB_TOP_LOOPS_H = 0.6;
 /** E4, surco entre las dos hebras: rango en v. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_GROOVE_V: readonly [number, number] = [0.15, 0.6];
+export const PB_GROOVE_V: readonly [number, number] = [0.2, 0.62];
 /** E4: ancho del surco, en anchos de punto. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_GROOVE_WIDTH = 0.1;
+export const PB_GROOVE_WIDTH = 0.06;
 /** E4: H del fondo del surco. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 3). */
-export const PB_GROOVE_H = 0.15;
+export const PB_GROOVE_H = 0.3;
 /**
  * Diámetro de la hebra / ancho del punto con que se convierte H en profundidad real (H × d) para las normales y el
  * parallax. Es el del borde de R2 (`RIM_YARN_TO_STITCH_RATIO`, 0,35). Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4).
@@ -135,7 +141,12 @@ export const PB_NORMAL_SLOPE = 0.45;
 /** Cabos (plies) de cada hebra: estrías finas a lo largo del eje de la hebra. Cuántos se ven. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4). */
 export const PLY_COUNT = 4;
 /** Profundidad de la estría entre cabos, en fracción de la altura de la hebra sobre el fondo. Baja amplitud. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4). */
-export const PLY_DEPTH = 0.08;
+export const PLY_DEPTH = 0.1;
+/**
+ * Ángulo de torsión de los cabos respecto del eje de la hebra, en grados: las estrías cruzan la hebra en diagonal
+ * (hélice), s' = s + a lo largo × tan(PLY_LAY_DEG) / r. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 4).
+ */
+export const PLY_LAY_DEG = 25;
 
 /**
  * Cavidad: cuánto oscurece la oclusión derivada del campo de alturas la luz **indirecta** difusa (el entorno), como
@@ -144,11 +155,11 @@ export const PLY_DEPTH = 0.08;
  */
 export const CAVITY_OCCLUSION_INTENSITY = 0.5;
 /** Radio, en anchos de punto, del promedio local con que se mide la cavidad (cuánto más bajo está un texel que su entorno). Valor inicial, calibrar en R4. */
-export const CAVITY_RADIUS = 0.08;
+export const CAVITY_RADIUS = 0.1;
 /** Ganancia de la cavidad local (diferencia con el promedio, en H). Valor inicial, calibrar en R4. */
 export const CAVITY_GAIN = 2.5;
 /** Peso de la profundidad absoluta (lo que está cerca del fondo E0 queda en sombra). Valor inicial, calibrar en R4. */
-export const CAVITY_DEPTH_WEIGHT = 0.3;
+export const CAVITY_DEPTH_WEIGHT = 0.4;
 
 /**
  * Variación por punto (atributo `seed`): amplitud del tono (± fracción del color). Supuesto, validar con fotos

@@ -29,21 +29,25 @@ Por lo tanto, "barra horizontal" **no** es parte del derecho (convención de la 
 
 ### 1.2 Campo de alturas propuesto para el derecho (supuesto, validar con fotos)
 
-Las posiciones y proporciones salen de la anatomía del pb y de los diámetros de la sección 4. No hay medidas publicadas. Todas las cifras de la tabla son supuestos.
+Las posiciones y proporciones salen de la anatomía del pb y de los diámetros de la sección 4. No hay medidas publicadas. Todas las cifras de la tabla son supuestos (sección 5, preguntas 3 y 4).
+
+Revisión del 2026-11-28 (`experto-tejido`, sobre las capturas de R3): la primera versión de esta tabla daba "V finas sobre papel". El fondo ocupaba cerca del 55 % del punto, las patas eran finas y no tocaban a las vecinas, E3 quedaba separada de la V como una cuerda suelta y el zigzag de E3 era muy marcado. **En un amigurumi apretado la tela se ve densa, las V llenan el punto y se tocan con las vecinas.** Con las cifras de abajo el fondo baja a menos del 25 % del punto (19 % medido a 256 px).
 
 | Elemento | Qué es | Posición (u, v) | Ancho | Inclinación | H (cresta) |
 |---|---|---|---|---|---|
-| E0 Fondo | Espacio entre hebras, en sombra | todo el punto | | | 0,10 |
-| E1 Hebra izquierda de la V | Cápsula de perfil redondeado | eje de (0,42; 0,10) a (0,26; 0,66) | 0,26 en u (rango 0,22 a 0,34) | ≈ 15° a 18° de la vertical, abierta hacia arriba | 0,75 |
-| E2 Hebra derecha de la V | Espejo de E1 | eje de (0,58; 0,10) a (0,74; 0,66) | 0,26 | ≈ 15° a 18°, espejo | 0,75 |
-| E2v Vértice | Las dos hebras se juntan y se funden abajo | centro (0,50; 0,08) | | | 0,60 |
-| E3 Fila de lazadas del tope ("V acostada" de la vuelta siguiente y borde de la anterior) | Banda horizontal, casi continua entre puntos | centro v = 0,86, semialto 0,14 (de v 0,72 a 1,0), u de 0 a 1 | todo el ancho | dos lóbulos de media anchura inclinados ≈ ±10° respecto de la horizontal | 0,5 (**el más incierto**; subir a 0,8 si las fotos muestran la fila de lazadas muy marcada) |
-| E4 Surco | Valle entre E1 y E2 | u = 0,5, v de 0,15 a 0,60 | 0,10 | vertical | 0,15 |
+| E0 Fondo | Espacio entre hebras, en sombra | lo que no cubren los demás (menos del 25 % del punto) | | | 0,10 |
+| E1 Hebra izquierda de la V | Cápsula de perfil redondeado que **se ensancha hacia arriba** | eje de (0,43; 0,10) a (0,27; 0,70) | 0,36 abajo y 0,46 arriba, lineal a lo largo del eje. Arriba queda a 0,08 de la hebra del punto vecino; abajo se funde con E2 | ≈ 16,5° de la vertical, abierta hacia arriba | 0,75 (el máximo del campo) |
+| E2 Hebra derecha de la V | Espejo de E1 | eje de (0,57; 0,10) a (0,73; 0,70) | igual que E1 | ≈ 16,5°, espejo | 0,75 |
+| E2v Vértice | Las dos hebras se juntan y se funden abajo | centro (0,50; 0,10), radio 0,20 | | | 0,70 |
+| E3 Fila de lazadas del tope ("V acostada" de la vuelta siguiente y borde de la anterior) | Banda horizontal, casi continua entre puntos; **las patas montan sobre ella** (se toma el máximo) | centro v = 0,88, semialto 0,17 (de v 0,71 a 1,05, sobre la base de la vuelta siguiente), u de 0 a 1 | todo el ancho | dos lóbulos de media anchura inclinados ≈ ±6° respecto de la horizontal | 0,60 (**el más incierto**; subir a 0,8 si las fotos muestran la fila de lazadas muy marcada) |
+| E4 Surco | Valle entre E1 y E2 | u = 0,5, v de 0,20 a 0,62 | 0,06 | vertical | 0,30 |
+| Cabos | Estrías entre los cabos de cada hebra, **en hélice**: cruzan la hebra en diagonal | en todas las hebras (E1, E2 y E3) | 4 cabos | 25° respecto del eje de la hebra | profundidad 0,10 de la altura de la hebra sobre el fondo |
 
 Notas:
-- El alto de la V (de v 0,10 a 0,66) deja arriba el espacio de la fila de lazadas. En el punto jersey la V ocupa casi todo el alto; aquí no.
-- La inclinación de E1 y E2 sale de dx ≈ 0,16 punto de ancho contra dy ≈ 0,56 de alto, con alto/ancho ≈ 0,9 (sección 1.4): atan(0,16 / 0,50) ≈ 17°.
-- Las dos hebras de la V deben verse más suaves que en el jersey. El pb de amigurumi es denso y la profundidad es poca. H de las hebras 0,75 contra E3 0,5 es un punto de partida, no una medida.
+- El alto de la V (de v 0,10 a 0,70) deja arriba el espacio de la fila de lazadas. En el punto jersey la V ocupa casi todo el alto; aquí no.
+- La inclinación de E1 y E2 sale de dx ≈ 0,16 punto de ancho contra dy ≈ 0,60 de alto, con alto/ancho ≈ 0,9 (sección 1.4): atan(0,16 / 0,54) ≈ 16,5°.
+- Las dos hebras de la V deben verse más suaves que en el jersey. El pb de amigurumi es denso y la profundidad es poca. H de las hebras 0,75 contra E3 0,6 es un punto de partida, no una medida.
+- Las dos patas tienen la misma torsión de cabos (no espejada): el campo es simétrico entre E1 y E2 solo sin cabos.
 - Convención de orientación de la textura: `DataTexture` con `flipY = false` toma la fila 0 como v = 0. Hay que comprobar que v crece hacia +z en la malla (la hebra de la V debe abrirse hacia arriba). Si sale al revés, la V se ve como la π del revés.
 
 ### 1.3 Variantes

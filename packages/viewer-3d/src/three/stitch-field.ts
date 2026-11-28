@@ -6,13 +6,15 @@
  *
  * Elementos (todas las cifras son supuestos, en `constants.ts`):
  * - E0, fondo entre hebras (`PB_FLOOR_H`);
- * - E1 y E2, las dos hebras de la V: cápsulas de perfil redondeado, inclinadas ≈ 17° de la vertical y **abiertas hacia
- *   arriba** (la fila 0 de la textura es v = 0, la base del punto; `flipY = false`);
+ * - E1 y E2, las dos hebras de la V: cápsulas de perfil redondeado que se **ensanchan hacia arriba** (de 0,36 a 0,46
+ *   del punto), inclinadas ≈ 16,5° de la vertical y **abiertas hacia arriba** (la fila 0 de la textura es v = 0, la
+ *   base del punto; `flipY = false`). Arriba casi tocan a las del punto vecino y abajo se funden: en un amigurumi
+ *   apretado la tela se ve densa y las V llenan el punto;
  * - E2v, el vértice donde se juntan abajo;
- * - E3, la fila de lazadas del tope (v de 0,72 a 1,0): dos lóbulos de media anchura inclinados ±10°, casi continua
- *   entre puntos;
+ * - E3, la fila de lazadas del tope (v de 0,71 a 1,05): dos lóbulos de media anchura inclinados ±6°, casi continua
+ *   entre puntos; las patas montan sobre ella (se toma el máximo);
  * - E4, el surco entre las dos hebras;
- * - cabos: estrías finas a lo largo del eje de cada hebra.
+ * - cabos: estrías finas que cruzan cada hebra en diagonal (hélice, `PLY_LAY_DEG`).
  *
  * Las distancias se miden en anchos de punto, con v escalada por h/w (`PB_ASPECT_H_OVER_W`, §1.4): una hebra redonda
  * se ve redonda aunque el punto no sea cuadrado. El campo es **periódico en u y en v** (cada elemento se evalúa también
@@ -32,7 +34,8 @@ import {
   PB_LEG_BOTTOM,
   PB_LEG_H,
   PB_LEG_TOP,
-  PB_LEG_WIDTH,
+  PB_LEG_WIDTH_BOTTOM,
+  PB_LEG_WIDTH_TOP,
   PB_NORMAL_SLOPE,
   PB_TOP_LOOPS_H,
   PB_TOP_LOOPS_HALF,
@@ -44,6 +47,7 @@ import {
   PB_YARN_TO_STITCH_RATIO,
   PLY_COUNT,
   PLY_DEPTH,
+  PLY_LAY_DEG,
   STITCH_NORMAL_MAP_SIZE,
 } from "./constants.ts";
 
@@ -72,17 +76,23 @@ const A = PB_ASPECT_H_OVER_W;
 /** H más alta de todos los elementos (normaliza la altura del parallax). */
 export const STITCH_FIELD_MAX_H = Math.max(PB_LEG_H, PB_VERTEX_H, PB_TOP_LOOPS_H);
 
-/** Cápsula de `(x0, y0)` a `(x1, y1)` (coordenadas físicas: x = u, y = v × h/w), radio `r`, cresta `h`. */
+/**
+ * Cápsula de `(x0, y0)` a `(x1, y1)` (coordenadas físicas: x = u, y = v × h/w), radio `r0` en el primer extremo y `r1`
+ * en el segundo (lineal a lo largo del eje), cresta `h`.
+ */
 interface Capsule {
   x0: number;
   y0: number;
   dx: number;
   dy: number;
   len2: number;
+  /** Largo del eje (para la torsión de los cabos). */
+  len: number;
   /** Normal unitaria al eje (para la fase de los cabos). */
   nx: number;
   ny: number;
-  r: number;
+  r0: number;
+  r1: number;
   h: number;
   /** Caja (en coordenadas físicas) donde la cápsula sube sobre el fondo. */
   minX: number;
@@ -91,19 +101,23 @@ interface Capsule {
   maxY: number;
 }
 
-function capsule(x0: number, y0: number, x1: number, y1: number, r: number, h: number): Capsule {
+function capsule(x0: number, y0: number, x1: number, y1: number, r0: number, h: number, r1: number = r0): Capsule {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const len = Math.hypot(dx, dy);
+  // La caja de recorte usa el radio mayor.
+  const r = Math.max(r0, r1);
   return {
     x0,
     y0,
     dx,
     dy,
     len2: dx * dx + dy * dy,
+    len,
     nx: len > 0 ? -dy / len : 1,
     ny: len > 0 ? dx / len : 0,
-    r,
+    r0,
+    r1,
     h,
     minX: Math.min(x0, x1) - r,
     maxX: Math.max(x0, x1) + r,
@@ -114,11 +128,12 @@ function capsule(x0: number, y0: number, x1: number, y1: number, r: number, h: n
 
 /** Elementos del pb en coordenadas físicas (E1, E2, E2v como cápsula de largo 0, y los dos lóbulos de E3). */
 function elements(): Capsule[] {
-  const legR = PB_LEG_WIDTH / 2;
+  const rb = PB_LEG_WIDTH_BOTTOM / 2;
+  const rt = PB_LEG_WIDTH_TOP / 2;
   const [bx, by] = PB_LEG_BOTTOM;
   const [tx, ty] = PB_LEG_TOP;
-  const left = capsule(bx, by * A, tx, ty * A, legR, PB_LEG_H);
-  const right = capsule(1 - bx, by * A, 1 - tx, ty * A, legR, PB_LEG_H);
+  const left = capsule(bx, by * A, tx, ty * A, rb, PB_LEG_H, rt);
+  const right = capsule(1 - bx, by * A, 1 - tx, ty * A, rb, PB_LEG_H, rt);
   const [vx, vy] = PB_VERTEX_CENTER;
   const vertex = capsule(vx, vy * A, vx, vy * A, PB_VERTEX_RADIUS, PB_VERTEX_H);
   // E3: el lóbulo izquierdo va de u ≈ 0 a u ≈ 0,5 subiendo `PB_TOP_LOOPS_TILT_DEG`; el derecho es su espejo.
@@ -134,8 +149,12 @@ function elements(): Capsule[] {
 }
 
 const ELEMENTS = elements();
+const PLY_LAY = Math.tan((PLY_LAY_DEG * Math.PI) / 180);
 
-/** Altura de una cápsula en el punto físico (x, y), o −1 si queda fuera. Perfil circular (hebra redonda) con cabos. */
+/**
+ * Altura de una cápsula en el punto físico (x, y), o −1 si queda fuera. Perfil circular (hebra redonda) de radio
+ * r(t) = r0 + (r1 − r0) t a lo largo del eje, con cabos en hélice.
+ */
 function capsuleHeight(c: Capsule, x: number, y: number, plies: number): number {
   if (x < c.minX || x > c.maxX || y < c.minY || y > c.maxY) return -1;
   const px = x - c.x0;
@@ -144,12 +163,15 @@ function capsuleHeight(c: Capsule, x: number, y: number, plies: number): number 
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   const qx = px - t * c.dx;
   const qy = py - t * c.dy;
-  const d2 = (qx * qx + qy * qy) / (c.r * c.r);
+  const r = c.r0 + (c.r1 - c.r0) * t;
+  const d2 = (qx * qx + qy * qy) / (r * r);
   if (d2 >= 1) return -1;
   let p = Math.sqrt(1 - d2);
   if (plies > 0 && c.len2 > 0) {
-    // Fase a través de la hebra (−1 a 1 de borde a borde): estría en cada límite entre cabos.
-    const s = (px * c.nx + py * c.ny) / c.r;
+    // Fase a través de la hebra (−1 a 1 de borde a borde), corrida a lo largo del eje por la torsión: las estrías
+    // entre cabos cruzan la hebra en diagonal (s' = s + a lo largo × tan(PLY_LAY_DEG) / r).
+    const along = t * c.len;
+    const s = (px * c.nx + py * c.ny) / r + (along * PLY_LAY) / r;
     const phase = (plies * (s + 1)) / 2;
     p *= 1 - PLY_DEPTH * (0.5 + 0.5 * Math.cos(2 * Math.PI * phase));
   }
