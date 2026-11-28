@@ -8,6 +8,7 @@ import { roundLabel, sourceIndexByNumber } from "@/lib/amigurumi/rounds.ts";
 import type { WrittenStore } from "@/lib/amigurumi/store.ts";
 import type { PartText, TextBuffers } from "@/lib/amigurumi/text-buffers.ts";
 import { AMIGURUMI_TEXTS } from "@/lib/amigurumi/texts.ts";
+import { insertIntoText, type Insertion } from "@/lib/amigurumi/syntax-help.ts";
 import { activeViewerPerf } from "@/lib/amigurumi/viewer-perf.ts";
 
 const T = AMIGURUMI_TEXTS.editor;
@@ -28,6 +29,15 @@ export interface LineRequest {
   nonce: number;
 }
 
+/** Pedido de insertar un trozo o una línea en el cursor (botón «Insertar» de la ayuda de sintaxis). */
+export interface InsertRequest {
+  partId: string;
+  ins: Insertion;
+  nonce: number;
+  /** Devolver el foco al texto (no en pantallas angostas, donde abriría el teclado bajo la ayuda). */
+  focus: boolean;
+}
+
 interface Props {
   store: WrittenStore;
   buffers: TextBuffers;
@@ -39,6 +49,8 @@ interface Props {
   onCaretRound(sourceIndex: number | null): void;
   /** Pedido de llevar el cursor a una línea (al tocar un punto del 3D). */
   lineRequest: LineRequest | null;
+  /** Pedido de insertar texto en el cursor (ayuda de sintaxis). */
+  insertRequest?: InsertRequest | null;
   /** Piezas que quedaron sin ubicar al bajar la cantidad desde el texto. */
   onUnplaced(labels: string[]): void;
 }
@@ -63,13 +75,15 @@ const offsetOfLine = (text: string, line: number) => {
  * van con su línea y columna, y los del validador junto a su vuelta (`formatPartLines`). Al salir de una línea bien
  * leída la reescribe en forma canónica, nunca la línea del cursor (CA4-E7). Nada de esto espera al 3D.
  */
-export function PartTextEditor({ store, buffers, part, review, limits, onCaretRound, lineRequest, onUnplaced }: Props) {
+export function PartTextEditor({ store, buffers, part, review, limits, onCaretRound, lineRequest, insertRequest = null, onUnplaced }: Props) {
   const uid = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const lastLine = useRef<number | null>(null);
   const pendingSel = useRef<number | null>(null);
   const composing = useRef(false);
+  /** La usuaria ya puso el cursor en el cuadro: sin esto, «Insertar» escribe al final del texto. */
+  const caretSet = useRef(false);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [caretLine, setCaretLine] = useState<number | null>(null);
   const [spoken, setSpoken] = useState("");
@@ -121,6 +135,29 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
     goToLine(lineRequest.line);
   }, [lineRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Insertar desde la ayuda: pasa por `onChange`, igual que escribir (un paso del deshacer, el almacén al día).
+  useEffect(() => {
+    if (!insertRequest || insertRequest.partId !== part.id) return;
+    const el = ref.current;
+    if (!el) return;
+    const start = caretSet.current ? el.selectionStart : el.value.length;
+    const end = caretSet.current ? el.selectionEnd : start;
+    const r = insertIntoText(el.value, start, end, insertRequest.ins);
+    onChange(r.text);
+    if (insertRequest.focus) el.focus();
+    requestAnimationFrame(() => {
+      el.setSelectionRange(r.caret, r.caret);
+      caretSet.current = true;
+      // Lo insertado tiene que quedar a la vista aunque la hoja de ayuda tape parte de la pantalla (en el celular, sin
+      // enfocar el cuadro no hay desplazamiento automático): primero dentro del cuadro y luego en la columna.
+      const caretTop = (r.text.slice(0, r.caret).split("\n").length - 1) * LINE_PX;
+      if (caretTop < el.scrollTop) el.scrollTop = caretTop;
+      else if (caretTop + LINE_PX > el.scrollTop + el.clientHeight - 16) el.scrollTop = caretTop + LINE_PX - el.clientHeight + 16;
+      el.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (document.activeElement === el) onCaret();
+    });
+  }, [insertRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function goToLine(line: number) {
     const el = ref.current;
     if (!el) return;
@@ -141,6 +178,7 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
   function onCaret() {
     const el = ref.current;
     if (!el || composing.current) return;
+    caretSet.current = true;
     const line = lineOf(el.value, el.selectionStart);
     const prev = lastLine.current;
     if (prev !== null && prev !== line) leave(prev, el.selectionStart, line);
@@ -237,6 +275,7 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
   }, [view, review, limitRounds]);
 
   const hasComment = view.warnings.some((w) => w.code === "PARSE_COMMENT");
+  const otherWarnings = view.warnings.filter((w) => w.code !== "PARSE_COMMENT");
   const roundItems = useMemo(() => [...(review?.byRound ?? new Map<number, ReviewItem[]>())].sort((a, b) => a[0] - b[0]), [review]);
   const reviewCount = roundItems.reduce((s, [, l]) => s + l.length, 0) + (review?.general.length ?? 0);
 
@@ -280,7 +319,7 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
       <p id={`${uid}-help`} className="text-sm text-tinta-suave">
         {T.ayuda}
       </p>
-      <div className="relative flex overflow-hidden rounded-xl border-2 border-borde bg-superficie focus-within:border-marino" style={{ height: `${LINE_PX * 18 + 16}px` }}>
+      <div className="relative flex max-h-[max(11rem,45dvh)] overflow-hidden rounded-xl border-2 border-borde bg-superficie focus-within:border-marino lg:max-h-none" style={{ height: `${LINE_PX * 18 + 16}px` }}>
         <div ref={gutterRef} aria-hidden="true" className="shrink-0 overflow-hidden border-r-2 border-linea bg-fondo py-2 text-right font-mono text-xs text-tinta-suave select-none" data-testid="text-gutter">
           {lines.map((_, i) => {
             const mk = markers.get(i + 1);
@@ -370,6 +409,17 @@ export function PartTextEditor({ store, buffers, part, review, limits, onCaretRo
             {COMMENT_WARNING}
           </p>
         ) : null}
+        {/* Los demás avisos de lectura (por ejemplo, más de una línea «Parte:»), con su línea. */}
+        {otherWarnings.map((w, k) => {
+          const line = Number((w.data as { line?: number } | undefined)?.line ?? 1);
+          return (
+            <p key={`${w.code}-${k}`} className="text-sm font-bold text-marino" data-testid="read-warning" data-code={w.code} data-line={line}>
+              <button type="button" className="text-left underline underline-offset-2" onClick={() => goToLine(line)} aria-label={`${T.irALinea(line)}: ${w.message}`}>
+                {T.lineaColumna(line, Number((w.data as { column?: number } | undefined)?.column ?? 1))}: {w.message}
+              </button>
+            </p>
+          );
+        })}
       </div>
 
       <section aria-labelledby={`${uid}-review`} className="grid gap-2" data-testid="part-review">
