@@ -247,7 +247,7 @@ export function SyntaxHelp({ dialect, canInsert, focusSearch, onInsert, onClose 
         if (searching && e.target === searchRef.current) setQuery("");
         else onClose();
       }}
-      className="fixed inset-x-0 bottom-0 z-40 flex h-[50dvh] min-h-0 flex-col gap-2 rounded-t-2xl border-2 border-marino bg-superficie p-3 shadow-2xl max-xl:pb-[max(0.75rem,env(safe-area-inset-bottom))] xl:inset-x-auto xl:bottom-3 xl:right-3 xl:top-20 xl:h-auto xl:w-[26rem] xl:rounded-2xl"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-[50dvh] min-h-0 flex-col gap-2 rounded-t-2xl border-2 border-marino bg-superficie p-3 shadow-2xl max-xl:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-xl:short:inset-y-0 max-xl:short:left-auto max-xl:short:right-0 max-xl:short:h-auto max-xl:short:w-[min(22rem,50vw)] max-xl:short:rounded-l-2xl max-xl:short:rounded-tr-none xl:inset-x-auto xl:bottom-3 xl:right-3 xl:top-20 xl:h-auto xl:w-[26rem] xl:rounded-2xl"
       data-testid="syntax-help"
     >
       <div className="flex shrink-0 items-start justify-between gap-2">

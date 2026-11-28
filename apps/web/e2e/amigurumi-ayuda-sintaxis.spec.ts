@@ -74,6 +74,30 @@ test.describe("Ayuda de sintaxis (escritorio)", () => {
     expect(await noHScroll(page)).toBe(true);
   });
 
+  test("con poca altura, al bajar la página la columna del editor termina sobre la hoja", async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 520 });
+    await open(page);
+    await toggle(page).click();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const box = (await help(page).boundingBox())!;
+    const column = (await page.locator('[data-column="editor"]').boundingBox())!;
+    expect(column.y + column.height).toBeLessThanOrEqual(box.y + 1);
+    expect(await noHScroll(page)).toBe(true);
+  });
+
+  test("en horizontal con menos de 450 px de alto la ayuda es una columna lateral y el editor queda visible", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 400 });
+    await open(page);
+    await toggle(page).click();
+    const box = (await help(page).boundingBox())!;
+    expect(box.x).toBeGreaterThan(800 * 0.4);
+    expect(box.height).toBeGreaterThan(380);
+    const text = (await partText(page).boundingBox())!;
+    expect(text.x + text.width).toBeLessThanOrEqual(box.x + 1);
+    expect(text.width).toBeGreaterThan(200);
+    expect(await noHScroll(page)).toBe(true);
+  });
+
   test("a 1280 px el panel de la derecha no tapa el cuadro de texto", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page);
