@@ -33,7 +33,7 @@ import { meshLayoutOf, reusedRoundsOf } from "../src/mesh.ts";
 import { RIM_MAX_BEND_COS, RIM_MITER_CLEARANCE, RIM_PIECE_INDICES, RIM_PIECE_VERTICES, rimMiterReach, rimPieceFits, writeRim, type RimPiece } from "../src/rim.ts";
 import { vertexRangeOfStitches } from "../src/three/policy.ts";
 import { METRICS, allFinite, assertMeshEqual, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, rng, roundPieceText, type Rng } from "./support/fixtures.ts";
-import { rimSectionCrossings } from "./support/rim.ts";
+import { rimClosedSeamGaps, rimSectionCrossings } from "./support/rim.ts";
 
 const YARNS = ["A", "B", "C"];
 type V3 = [number, number, number];
@@ -112,6 +112,9 @@ function assertRimClean(m: PartMesh, w: number, label: string): void {
   // R2-D2: en cada trozo, las secciones quedan ordenadas a lo largo del trozo (el inglete no cruza la sección del medio).
   const crossing = rimSectionCrossings(m);
   assert.equal(crossing.length, 0, `${label}: una sección del borde cruza a la siguiente (punto ${crossing[0]?.stitch}, ${crossing[0]?.overlap} cm)`);
+  // R2-12: en un tramo cerrado el marco continuo vuelve al inicio sin media vuelta acumulada (empalme vértice a vértice).
+  const seams = rimClosedSeamGaps(m);
+  assert.equal(seams.length, 0, `${label}: el tramo cerrado ${seams[0]?.path} no empalma (${seams[0]?.gap} cm, uv ${seams[0]?.uvGap})`);
 }
 
 /** Generador de "R2-borde-donde": un documento guardable al azar, su muestra y un `limit` que se usa el 60 % de las veces. */
@@ -302,7 +305,12 @@ describe("R2: deuda R2-D1 y R2-D2 (marco continuo y R2-3 sobre los topes reales)
     }
   });
 
-  it("R2-D1: la normal de los topes pasa de −z a +z dentro de un punto y el tubo no se da vuelta", () => {
+  /**
+   * Borde sintético de seis trozos sobre un octógono (R2-D1). `tilt`: parte de la normal de los topes del tercer punto
+   * a lo largo de su tangente (QA de R2-12: con 0,3 el promedio crudo de −z y +z deja solo esa parte, que el marco
+   * descarta, y la sección del medio giraba 90°; `normalAt` lo evita). Devuelve el peor coseno medio.
+   */
+  const synthWorstCos = (tilt: number): number => {
     // Seis trozos sobre un octógono de radio 2, en el plano z = 0. Las normales de los topes miran hacia −z hasta la
     // mitad y hacia +z después; el cambio cae dentro del tercer punto, como en un perfil que se dobla sobre sí mismo.
     // Antes de R2-12 el marco giraba 180° entre la sección del medio y la del final de ese punto: peor coseno 0,099.
@@ -328,11 +336,16 @@ describe("R2: deuda R2-D1 y R2-D2 (marco continuo y R2-3 sobre los topes reales)
       for (let e = 0; e < 2; e++) {
         const v = i * 3 + 1 + e;
         b.positions.set(tops[e]!, v * 3);
-        b.normals.set([0, 0, nz[e]!], v * 3);
+        const t = i === 2 ? [(tops[1]![0] - tops[0]![0]) / 2, (tops[1]![1] - tops[0]![1]) / 2, 0] : [0, 0, 0];
+        const tl = Math.hypot(t[0]!, t[1]!) || 1;
+        const nv = [(tilt * t[0]!) / tl, (tilt * t[1]!) / tl, nz[e]!];
+        const nl = Math.hypot(nv[0]!, nv[1]!, nv[2]!);
+        b.normals.set([nv[0]! / nl, nv[1]! / nl, nv[2]! / nl], v * 3);
       }
     }
     const end = writeRim(b, { v: 3 * k, ix: 0 }, [{ pieces, closed: false }], { d: 0.175, w: 0.5, h: 0.5 });
     assert.deepEqual(end, { v: vertices, ix: indices });
+    let worst = Infinity;
     const P = (v: number) => [b.positions[v * 3]!, b.positions[v * 3 + 1]!, b.positions[v * 3 + 2]!];
     for (let t = 0; t < indices / 3; t++) {
       const ids = [0, 1, 2].map((q) => b.indices[t * 3 + q]!);
@@ -343,8 +356,22 @@ describe("R2: deuda R2-D1 y R2-D2 (marco continuo y R2-3 sobre los topes reales)
       const l = Math.hypot(n[0]!, n[1]!, n[2]!);
       let d = 0;
       for (const v of ids) d += (n[0]! * b.normals[v * 3]! + n[1]! * b.normals[v * 3 + 1]! + n[2]! * b.normals[v * 3 + 2]!) / l / 3;
-      assert.ok(d > 0.2, `triángulo ${t} (punto ${b.faceStitch[t]}): coseno medio ${d.toFixed(3)}`);
+      worst = Math.min(worst, d);
     }
+    return worst;
+  };
+
+  it("R2-D1: la normal de los topes pasa de −z a +z dentro de un punto y el tubo no se da vuelta", () => {
+    // Las normales de los topes miran hacia −z hasta la mitad y hacia +z después; el cambio cae dentro del tercer punto,
+    // como en un perfil que se dobla sobre sí mismo. Antes de R2-12 el marco giraba 180° entre la sección del medio y la
+    // del final de ese punto: peor coseno 0,099.
+    const worst = synthWorstCos(0);
+    assert.ok(worst > 0.2, `peor coseno medio ${worst.toFixed(3)}`);
+  });
+
+  it("R2-D1: con las normales de los topes inclinadas a lo largo del trozo, la sección del medio no gira (normalAt)", () => {
+    const worst = synthWorstCos(0.3);
+    assert.ok(worst > 0.2, `peor coseno medio ${worst.toFixed(3)}`);
   });
 
   it("R2-D2: lo que el inglete se mete en el trozo crece con el quiebre; un trozo de 0,056 del punto en un anillo de 19 no cabe y uno de medio punto sí", () => {

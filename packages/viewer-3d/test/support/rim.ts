@@ -87,3 +87,29 @@ export function rimSectionCrossings(m: PartMesh): { piece: number; stitch: numbe
   }
   return out;
 }
+
+/**
+ * Empalme de los tramos cerrados (QA de R2-12): el marco continuo no acumula media vuelta a lo largo de un anillo, así
+ * que la primera sección del primer trozo y la última del último tienen los mismos vértices en el mismo orden (misma
+ * posición y misma v de la uv: sin costura en el relieve). Devuelve el mayor desvío por tramo cerrado que no empalma.
+ */
+export function rimClosedSeamGaps(m: PartMesh, tol = 1e-5): { path: number; gap: number; uvGap: number }[] {
+  const L = meshLayoutOf(m);
+  const out: { path: number; gap: number; uvGap: number }[] = [];
+  let v = L.stitchVertexCount;
+  L.rimPaths.forEach((path, p) => {
+    if (path.closed && path.pieces > 0) {
+      const first = v;
+      const last = v + path.pieces * RIM_PIECE_VERTICES - RING;
+      let gap = 0;
+      let uvGap = 0;
+      for (let q = 0; q < RING; q++) {
+        for (let k = 0; k < 3; k++) gap = Math.max(gap, Math.abs(m.positions[(first + q) * 3 + k]! - m.positions[(last + q) * 3 + k]!));
+        uvGap = Math.max(uvGap, Math.abs(m.uvs[(first + q) * 2 + 1]! - m.uvs[(last + q) * 2 + 1]!));
+      }
+      if (gap > tol || uvGap > tol) out.push({ path: p, gap, uvGap });
+    }
+    v += path.pieces * RIM_PIECE_VERTICES + (path.closed ? 0 : 2 * RIM_CAP_VERTICES);
+  });
+  return out;
+}
