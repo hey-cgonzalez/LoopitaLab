@@ -118,6 +118,90 @@ test("visor 3D: dibuja, el aviso de prototipo está visible y cambiar el aspecto
 });
 
 /*
+ * Calibración de la exposición (R1, enmienda R1-14): el color percibido de la pieza tiene que parecerse al de la lana
+ * que la usuaria eligió, así que la escena nueva no puede aclarar ni oscurecer los colores frente al visor anterior.
+ * `pieceColor` promedia en CIELAB solo los píxeles de cada parte (por `pick`, sin bordes, fondo ni sombra). La
+ * referencia es la medición del visor de `main` (HemisphereLight + direccional) con las mismas escenas, el
+ * 2026-11-28 en SwiftShader. Criterio: ΔE2000 ≤ 4 por parte y ≤ 3 de promedio. Con R1 sin calibrar daba 9,7 de
+ * promedio (el crudo casi blanco); calibrado, 1,3. Las tolerancias dejan lugar a las diferencias de
+ * rasterización entre SwiftShader local y la CI (el muestreo es por grilla y el promedio tiene miles de píxeles), y
+ * una regresión de exposición se detecta: con las tres luces un 17 % más fuertes, el promedio da 3,5 y el
+ * rosado 4,6 (no pasa); un 17 % más débiles, 2,8 de promedio y 3,4 de máximo (al límite).
+ */
+const EXPOSURE_REFERENCE: Record<string, [number, number, number]> = {
+  "fixture-a/cuerpo": [75.01, -0.59, 11.19],
+  "panel/panel": [65.03, 24.31, 2.03],
+  "muneco/brazo": [6.8, 3.8, -14.0],
+  "muneco/cabeza": [74.88, -0.51, 11.16],
+  "muneco/cuerpo": [75.39, -0.59, 11.25],
+  "muneco/oreja": [64.39, 24.13, 1.94],
+};
+
+/** ΔE2000 (Sharma, Wu y Dalal, 2005). */
+function deltaE2000([L1, a1, b1]: number[], [L2, a2, b2]: number[]): number {
+  const rad = Math.PI / 180;
+  const C1 = Math.hypot(a1!, b1!);
+  const C2 = Math.hypot(a2!, b2!);
+  const Cb7 = ((C1 + C2) / 2) ** 7;
+  const G = 0.5 * (1 - Math.sqrt(Cb7 / (Cb7 + 25 ** 7)));
+  const a1p = a1! * (1 + G);
+  const a2p = a2! * (1 + G);
+  const C1p = Math.hypot(a1p, b1!);
+  const C2p = Math.hypot(a2p, b2!);
+  const hue = (b: number, a: number) => {
+    const v = Math.atan2(b, a) / rad;
+    return v < 0 ? v + 360 : v;
+  };
+  const h1 = hue(b1!, a1p);
+  const h2 = hue(b2!, a2p);
+  let dh = h2 - h1;
+  if (C1p * C2p === 0) dh = 0;
+  else if (dh > 180) dh -= 360;
+  else if (dh < -180) dh += 360;
+  const dL = L2! - L1!;
+  const dC = C2p - C1p;
+  const dH = 2 * Math.sqrt(C1p * C2p) * Math.sin((dh / 2) * rad);
+  const Lb = (L1! + L2!) / 2;
+  const Cbp = (C1p + C2p) / 2;
+  let hb = h1 + h2;
+  if (C1p * C2p !== 0) {
+    hb = Math.abs(h1 - h2) > 180 ? (h1 + h2 + 360) / 2 : (h1 + h2) / 2;
+    if (hb >= 360) hb -= 360;
+  }
+  const T = 1 - 0.17 * Math.cos((hb - 30) * rad) + 0.24 * Math.cos(2 * hb * rad) + 0.32 * Math.cos((3 * hb + 6) * rad) - 0.2 * Math.cos((4 * hb - 63) * rad);
+  const dTheta = 30 * Math.exp(-(((hb - 275) / 25) ** 2));
+  const RC = 2 * Math.sqrt(Cbp ** 7 / (Cbp ** 7 + 25 ** 7));
+  const SL = 1 + (0.015 * (Lb - 50) ** 2) / Math.sqrt(20 + (Lb - 50) ** 2);
+  const SC = 1 + 0.045 * Cbp;
+  const SH = 1 + 0.015 * Cbp * T;
+  const RT = -Math.sin(2 * dTheta * rad) * RC;
+  return Math.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH));
+}
+
+test("visor 3D: la exposición conserva el color de la lana (calibración R1, ΔE2000 contra el visor anterior)", async ({ page }) => {
+  await openViewer(page);
+  const rows: string[] = [];
+  const errors: number[] = [];
+  for (const key of ["fixture-a", "panel", "muneco"]) {
+    await call(page, (a, k) => a.select(k), key);
+    const parts = await call(page, (a) => a.pieceColor(3));
+    for (const p of parts) {
+      const ref = EXPOSURE_REFERENCE[`${key}/${p.partId}`];
+      expect(ref, `referencia de ${key}/${p.partId}`).toBeDefined();
+      expect(p.n, `${key}/${p.partId}: píxeles medidos`).toBeGreaterThan(100);
+      const d = deltaE2000(ref!, p.lab);
+      errors.push(d);
+      rows.push(`${key}/${p.partId}: Lab ${p.lab.map((x) => x.toFixed(1)).join(" ")} ΔE00 ${d.toFixed(2)}`);
+      expect(d, `${key}/${p.partId}: ΔE2000 contra la referencia`).toBeLessThanOrEqual(4);
+    }
+  }
+  console.log(`[exposicion]\n${rows.join("\n")}`);
+  expect(errors.length).toBe(Object.keys(EXPOSURE_REFERENCE).length);
+  const mean = errors.reduce((s, x) => s + x, 0) / errors.length;
+  expect(mean, "ΔE2000 medio").toBeLessThanOrEqual(3);
+});
+
+/*
  * Escena e iluminación (R1): la luz principal queda fija en el mundo, así que el lado de atrás lo iluminan el relleno
  * y el entorno. De espaldas, la pieza no puede quedar negra: su brillo medio es al menos la mitad del de frente. Bajo
  * la pieza, la sombra de contacto oscurece el suelo y no toca el fondo de las esquinas.

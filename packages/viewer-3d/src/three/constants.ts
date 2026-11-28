@@ -80,8 +80,12 @@ export const PROGRAM_CACHE_KEYS = Object.freeze({ relief: "loopita-fiber-relief"
 // Ninguna de estas constantes cambia la malla ni el documento. Todas son **valor inicial, calibrar en R4** contra
 // las fotos de muestras de R0 (`docs/referencia-pb-3d.md`, sección 5), con `catalogo-lanas` y `experto-tejido`.
 
-/** Intensidad del entorno (`scene.environmentIntensity`) con `RoomEnvironment` filtrado por `PMREMGenerator`. Valor inicial, calibrar en R4. */
-export const ENVIRONMENT_INTENSITY = 0.55;
+/**
+ * Intensidad del entorno (`scene.environmentIntensity`) con `RoomEnvironment` filtrado por `PMREMGenerator`. Es lo que más
+ * pesa en el brillo de la pieza: con 0,55 (y la principal en 1,5) el crudo salía casi blanco. Calibrado contra `main` el 2026-11-28 (enmienda R1-14: color medio de la pieza a ΔE2000 ≤ 3 del visor anterior). Valor inicial,
+ * calibrar en R4.
+ */
+export const ENVIRONMENT_INTENSITY = 0.3;
 /**
  * Lado de cada cara del cubo con que `PMREMGenerator.fromScene` dibuja el `RoomEnvironment` (three usa 256). Con la
  * rugosidad alta de la lana el entorno se ve muy desenfocado, así que 64 alcanza, y generarlo cuesta 16 veces menos:
@@ -98,15 +102,15 @@ export const ENVIRONMENT_BLUR_SIGMA = 0.04;
  * adelante de la vista de inicio. Valor inicial, calibrar en R4.
  */
 export const KEY_LIGHT_DIRECTION: readonly [number, number, number] = [0.45, 0.75, 0.55];
-/** Intensidad de la luz principal. Valor inicial, calibrar en R4. */
-export const KEY_LIGHT_INTENSITY = 1.5;
+/** Intensidad de la luz principal. Calibrado contra `main` el 2026-11-28 (enmienda R1-14: color medio de la pieza a ΔE2000 ≤ 3 del visor anterior). Valor inicial, calibrar en R4. */
+export const KEY_LIGHT_INTENSITY = 0.8;
 /**
  * Luz de relleno (`DirectionalLight`), también fija: llega del lado opuesto a la principal (atrás, a la izquierda y
  * un poco desde arriba), para que el lado de atrás no quede negro. Valor inicial, calibrar en R4.
  */
 export const FILL_LIGHT_DIRECTION: readonly [number, number, number] = [-0.6, 0.3, -0.7];
-/** Intensidad de la luz de relleno. Valor inicial, calibrar en R4. */
-export const FILL_LIGHT_INTENSITY = 0.55;
+/** Intensidad de la luz de relleno. Calibrado contra `main` el 2026-11-28 (enmienda R1-14: color medio de la pieza a ΔE2000 ≤ 3 del visor anterior). Valor inicial, calibrar en R4. */
+export const FILL_LIGHT_INTENSITY = 0.3;
 
 /** Lado, en texeles, de la textura de la sombra de contacto (como máximo 256, plan R1). Valor inicial, calibrar en R4. */
 export const CONTACT_SHADOW_RESOLUTION = 256;

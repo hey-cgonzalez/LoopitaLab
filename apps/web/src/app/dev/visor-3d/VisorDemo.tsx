@@ -60,6 +60,12 @@ export interface Visor3dDevApi {
   renderCost(k: number): { p50: number; p95: number };
   /** CA4-V8: con aspectos neutros, el material extendido da los mismos píxeles que `MeshStandardMaterial`. */
   neutralVsBase(): { pixels: number; differing: number; maxDelta: number; lit: number };
+  /**
+   * Color medio de cada parte en el lienzo (R1, calibración de la exposición): dibuja, lee el búfer y promedia en
+   * CIELAB (D65) solo los píxeles cuyo `pick` cae en la parte, y cuyos vecinos a `step` píxeles también (sin bordes,
+   * fondo ni sombra). Cada `step` píxeles en x e y.
+   */
+  pieceColor(step?: number): Array<{ partId: string; n: number; lab: [number, number, number] }>;
   stats(): unknown;
   status(): unknown;
   loseContext(): boolean;
@@ -247,6 +253,47 @@ export default function VisorDemo({ data }: { data: DemoData }) {
         const xs: number[] = [];
         for (let i = 0; i < k; i++) xs.push(h.renderer.renderNow(true));
         return { p50: q(xs, 0.5), p95: q(xs, 0.95) };
+      },
+      pieceColor: (step = 3) => {
+        const gl = h.gl.getContext();
+        const w = gl.drawingBufferWidth;
+        const hh = gl.drawingBufferHeight;
+        h.renderer.renderNow(false);
+        const px = new Uint8Array(w * hh * 4);
+        gl.readPixels(0, 0, w, hh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const lin = (c: number) => {
+          const v = c / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        };
+        const f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+        const lab = (r: number, g: number, b: number): [number, number, number] => {
+          const R = lin(r), G = lin(g), B = lin(b);
+          const x = (0.4124564 * R + 0.3575761 * G + 0.1804375 * B) / 0.95047;
+          const y = 0.2126729 * R + 0.7151522 * G + 0.072175 * B;
+          const z = (0.0193339 * R + 0.119192 * G + 0.9503041 * B) / 1.08883;
+          return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+        };
+        const gw = Math.floor(w / step);
+        const gh = Math.floor(hh / step);
+        const ids: (string | null)[] = new Array(gw * gh).fill(null);
+        for (let gy = 0; gy < gh; gy++)
+          for (let gx = 0; gx < gw; gx++) ids[gy * gw + gx] = h.renderer.pick(((gx * step + 0.5) / w) * 2 - 1, ((gy * step + 0.5) / hh) * 2 - 1)?.partId ?? null;
+        const sums = new Map<string, { n: number; l: number; a: number; b: number }>();
+        for (let gy = 1; gy < gh - 1; gy++)
+          for (let gx = 1; gx < gw - 1; gx++) {
+            const k = gy * gw + gx;
+            const id = ids[k];
+            if (!id || ids[k - 1] !== id || ids[k + 1] !== id || ids[k - gw] !== id || ids[k + gw] !== id) continue;
+            const i = (gy * step * w + gx * step) * 4;
+            const [L, A, B] = lab(px[i]!, px[i + 1]!, px[i + 2]!);
+            const acc = sums.get(id) ?? { n: 0, l: 0, a: 0, b: 0 };
+            acc.n++;
+            acc.l += L;
+            acc.a += A;
+            acc.b += B;
+            sums.set(id, acc);
+          }
+        return [...sums].map(([partId, s]) => ({ partId, n: s.n, lab: [s.l / s.n, s.a / s.n, s.b / s.n] as [number, number, number] })).sort((p, q) => p.partId.localeCompare(q.partId));
       },
       neutralVsBase: () => {
         const gl = h.gl.getContext();
