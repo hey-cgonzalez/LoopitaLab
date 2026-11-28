@@ -62,6 +62,8 @@ export const PARSE_LIMITS = Object.freeze({
 });
 
 /** Aviso de las líneas `#` (CA4-E5). */
+export const MULTIPLE_PARTS_WARNING =
+  "Este texto tiene más de una línea «Parte:». Cada parte se escribe por separado: usa «Nueva parte» para agregar otra. Se usó el nombre de la última.";
 export const COMMENT_WARNING = "Los comentarios con # no se guardan; usa > para una nota.";
 
 /*
@@ -423,6 +425,7 @@ function parseLines(lines: readonly string[], firstLine: number, opts: ParsePart
   let start: PartStart | undefined;
   let startYarn = typeof opts.startYarn === "string" ? opts.startYarn : "A";
   let copies: number | undefined;
+  let partHeaders = 0;
   const finish: string[] = [];
   const rounds: Round[] = [];
   const notes = new Map<Round, string[]>();
@@ -491,7 +494,12 @@ function parseLines(lines: readonly string[], firstLine: number, opts: ParsePart
       issues.push(issue("PARSE_HEADER", `Falta el valor de "${clip(h[1] ?? "")}".`, line, 1));
       continue;
     }
-    if (key === "parte" || key === "part") name = value;
+    if (key === "parte" || key === "part") {
+      // Una segunda línea "Parte:" no es error (documentos guardados): gana el último nombre.
+      partHeaders++;
+      if (partHeaders === 2) warnings.push(warning("PARSE_MULTIPLE_PARTS", MULTIPLE_PARTS_WARNING, line, 1));
+      name = value;
+    }
     else if (key === "lana" || key === "yarn") {
       const id = value.replace(/^@+/, "");
       if (YARN_ID_RE.test(id)) startYarn = id;

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Pantalla de poca altura (celular en horizontal): la ayuda pasa de hoja inferior a columna lateral. */
+@custom-variant short (@media (max-height: 450px));
+
 @theme inline {
   --color-fondo: #edf2f0;
   --color-superficie: #ffffff;
