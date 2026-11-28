@@ -11,6 +11,9 @@ import * as THREE from "three";
 import { buildPartMesh, buildScene, colorizePartMesh } from "../src/index.ts";
 import {
   CONTACT_SHADOW_FLOOR_OFFSET,
+  CONTACT_SHADOW_IDLE_TIMEOUT_MS,
+  CONTACT_SHADOW_SETTLE_MS,
+  ContactShadow,
   CONTACT_SHADOW_REACH,
   CONTACT_SHADOW_RESOLUTION,
   CONTACT_SHADOW_SPREAD,
@@ -676,6 +679,186 @@ describe("escena e iluminación (R1)", () => {
       assert.ok(f.calls.filter((c) => c.name === "compile").every((c) => c.toneMapping === expected), mode);
       r.dispose();
       assert.equal(f.gl.toneMapping, THREE.NeutralToneMapping);
+    }
+  });
+});
+
+/*
+ * QA de R1-15 (horneado diferido de la sombra): el programador por omisión (`setTimeout` y `requestIdleCallback`, o
+ * solo `setTimeout` donde no existe, como en Safari), la cancelación en `dispose`, en una escena nueva y al restaurar
+ * el contexto, que lo pendiente no se adelante con aspectos, resaltado, A/B ni nivel de detalle, y que un horneado
+ * viejo que llegue tarde nunca use una geometría ya liberada.
+ */
+describe("QA R1-15: horneado diferido de la sombra", () => {
+  const looks = [{ hex: "#BA222C", halo: 0, sheen: 0, definition: 0 }];
+  const sceneOf = (texts: string[]) => buildScene({ pattern: withYarns(texts.map((t, i) => readPart(t, `p${i}`))), metrics: () => METRICS });
+  const head = (plateau: number) => roundPieceText("Cabeza", 6, plateau, 4);
+  const plain = (scheduleIdle?: (fn: () => void) => () => void) => {
+    const f = fakeGl();
+    const r = createThreeRenderer({ gl: f.gl, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), invalidate: () => {}, ...(scheduleIdle ? { scheduleIdle } : {}) });
+    return { f, r };
+  };
+  type IdleGlobal = { requestIdleCallback?: unknown; cancelIdleCallback?: unknown };
+  const withIdleGlobals = (ric: IdleGlobal["requestIdleCallback"], cic: IdleGlobal["cancelIdleCallback"], body: () => void) => {
+    const g = globalThis as IdleGlobal;
+    const prev = { ric: g.requestIdleCallback, cic: g.cancelIdleCallback };
+    if (ric === undefined) delete g.requestIdleCallback;
+    else g.requestIdleCallback = ric;
+    if (cic === undefined) delete g.cancelIdleCallback;
+    else g.cancelIdleCallback = cic;
+    try {
+      body();
+    } finally {
+      if (prev.ric === undefined) delete g.requestIdleCallback;
+      else g.requestIdleCallback = prev.ric;
+      if (prev.cic === undefined) delete g.cancelIdleCallback;
+      else g.cancelIdleCallback = prev.cic;
+    }
+  };
+
+  it("sin requestIdleCallback (Safari): hornea a los CONTACT_SHADOW_SETTLE_MS de la última edición; cada edición reinicia la espera", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    withIdleGlobals(undefined, undefined, () => {
+      const { r } = plain();
+      r.setScene(sceneOf([head(5)]), looks);
+      assert.equal(r.stats().contactShadowBakes, 1);
+      r.setScene(sceneOf([head(6)]), looks);
+      t.mock.timers.tick(CONTACT_SHADOW_SETTLE_MS - 1);
+      r.setScene(sceneOf([head(7)]), looks); // reinicia la espera
+      t.mock.timers.tick(CONTACT_SHADOW_SETTLE_MS - 1);
+      assert.equal(r.stats().contactShadowBakes, 1, "todavía no: la geometría no se asentó");
+      assert.equal(r.stats().contactShadowPending, true);
+      t.mock.timers.tick(1);
+      assert.equal(r.stats().contactShadowBakes, 2, "un horneado para la ráfaga");
+      assert.equal(r.stats().contactShadowPending, false);
+      // Liberar con algo pendiente: el temporizador se cancela y no hornea después.
+      r.setScene(sceneOf([head(8)]), looks);
+      r.dispose();
+      t.mock.timers.tick(10 * CONTACT_SHADOW_SETTLE_MS);
+      assert.equal(r.stats().contactShadowBakes, 2, "nada después de dispose");
+    });
+  });
+
+  it("con requestIdleCallback: lo pide con el tope CONTACT_SHADOW_IDLE_TIMEOUT_MS y dispose lo cancela", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const queued = new Map<number, () => void>();
+    const timeouts: number[] = [];
+    let next = 1;
+    const ric = (cb: () => void, o?: { timeout: number }) => {
+      timeouts.push(o?.timeout ?? -1);
+      queued.set(next, cb);
+      return next++;
+    };
+    const cic = (id: number) => void queued.delete(id);
+    withIdleGlobals(ric, cic, () => {
+      const { r } = plain();
+      r.setScene(sceneOf([head(5)]), looks);
+      r.setScene(sceneOf([head(6)]), looks);
+      t.mock.timers.tick(CONTACT_SHADOW_SETTLE_MS);
+      assert.deepEqual(timeouts, [CONTACT_SHADOW_IDLE_TIMEOUT_MS]);
+      assert.equal(queued.size, 1);
+      assert.equal(r.stats().contactShadowBakes, 1, "espera a que el hilo quede libre");
+      for (const [id, cb] of [...queued]) {
+        queued.delete(id);
+        cb();
+      }
+      assert.equal(r.stats().contactShadowBakes, 2);
+      // Otra edición; ya pedido el idle, dispose lo cancela.
+      r.setScene(sceneOf([head(7)]), looks);
+      t.mock.timers.tick(CONTACT_SHADOW_SETTLE_MS);
+      assert.equal(queued.size, 1);
+      r.dispose();
+      assert.equal(queued.size, 0, "cancelIdleCallback en dispose");
+    });
+  });
+
+  it("lo pendiente no se adelanta ni se reprograma con aspectos, vista previa, resaltado, A/B ni nivel de detalle", () => {
+    const calls: Array<() => void> = [];
+    let cancels = 0;
+    const { f, r } = plain((fn) => {
+      calls.push(fn);
+      return () => void cancels++;
+    });
+    r.setScene(sceneOf([head(5)]), looks);
+    r.setScene(sceneOf([head(6)]), looks);
+    assert.equal(calls.length, 1);
+    f.mark();
+    r.setLooks([{ hex: "#123456", halo: 1, sheen: 1, definition: 1 }]);
+    r.setPreviewOverride({ yarn: 0, look: { hex: "#25A8A6", halo: 0, sheen: 0, definition: 0 } });
+    r.setPreviewOverride(null);
+    r.setHighlight({ partId: "p0", roundIndex: 1 });
+    r.setHighlight(null);
+    r.setMaterialVariant("base");
+    r.setMaterialVariant("fiber");
+    r.setLod("smooth");
+    r.setLod("relief");
+    assert.equal(calls.length, 1, "nada se reprograma");
+    assert.equal(cancels, 0, "nada se cancela");
+    assert.equal(r.stats().contactShadowBakes, 1, "nada se hornea");
+    assert.equal(r.stats().contactShadowPending, true);
+    assert.deepEqual(f.since().filter((c) => c.renderTarget?.texture.name.startsWith("loopita-contact")), []);
+    r.dispose();
+  });
+
+  it("una escena nueva y la restauración del contexto hornean al momento y cancelan lo pendiente", () => {
+    let cancels = 0;
+    const pending: Array<() => void> = [];
+    const { f, r } = plain((fn) => {
+      pending.push(fn);
+      return () => void cancels++;
+    });
+    r.setScene(sceneOf([head(5)]), looks);
+    r.setScene(sceneOf([head(6)]), looks);
+    assert.equal(r.stats().contactShadowPending, true);
+    r.setScene(sceneOf([head(6), roundPieceText("Oreja", 6, 2, 2)]), looks); // una parte más: otra escena
+    assert.equal(r.stats().contactShadowBakes, 2, "al momento");
+    assert.equal(r.stats().contactShadowPending, false);
+    assert.equal(cancels, 1);
+    r.setScene(sceneOf([head(7), roundPieceText("Oreja", 6, 2, 2)]), looks);
+    assert.equal(r.stats().contactShadowPending, true);
+    f.canvas.dispatchEvent(new Event("webglcontextrestored"));
+    assert.equal(r.stats().contactShadowBakes, 3, "restaurar hornea al momento");
+    assert.equal(r.stats().contactShadowPending, false);
+    assert.equal(cancels, 2);
+    r.dispose();
+  });
+
+  it("un horneado viejo que llega tarde (programador que no cancela) no usa geometrías liberadas ni hornea después de dispose", () => {
+    const late: Array<() => void> = [];
+    const { r } = plain((fn) => {
+      late.push(fn);
+      return () => {}; // no cancela: el peor caso
+    });
+    const freed = new Set<THREE.BufferGeometry>();
+    const seen: THREE.BufferGeometry[] = [];
+    const origDispose = THREE.BufferGeometry.prototype.dispose;
+    const origBake = ContactShadow.prototype.bake;
+    THREE.BufferGeometry.prototype.dispose = function (this: THREE.BufferGeometry) {
+      freed.add(this);
+      return origDispose.call(this);
+    };
+    ContactShadow.prototype.bake = function (this: ContactShadow, gl, meshes, layout) {
+      for (const m of meshes) seen.push(m.geometry);
+      return origBake.call(this, gl, meshes, layout);
+    };
+    try {
+      r.setScene(sceneOf([head(5)]), looks);
+      r.setScene(sceneOf([head(6)]), looks); // programa el horneado viejo
+      r.setScene(sceneOf([head(7)]), looks); // otra edición de p0: diferido
+      r.setScene(sceneOf([head(6), roundPieceText("Oreja", 6, 3, 2)]), looks); // otra escena: al momento
+      r.setScene({ instances: [] }, looks); // todo liberado
+      r.setScene(sceneOf([head(9), roundPieceText("Oreja", 6, 3, 2)]), looks);
+      seen.length = 0;
+      for (const fn of late) fn();
+      for (const g of seen) assert.ok(!freed.has(g), "el horneado tardío usa una geometría liberada");
+      const bakes = r.stats().contactShadowBakes;
+      r.setScene(sceneOf([head(10), roundPieceText("Oreja", 6, 3, 2)]), looks);
+      r.dispose();
+      for (const fn of late) fn();
+      assert.equal(r.stats().contactShadowBakes, bakes, "nada después de dispose");
+    } finally {
+      THREE.BufferGeometry.prototype.dispose = origDispose;
+      ContactShadow.prototype.bake = origBake;
     }
   });
 });
