@@ -40,6 +40,14 @@ export const RIM_MIN_PIECE_SPAN = 0.05;
 const SEG = RIM_SECTION_SEGMENTS;
 const S = RIM_SAMPLES_PER_STITCH;
 const RING = SEG + 1;
+/** Coseno y seno de los ángulos de la sección (desde abajo, −π/2, en pasos de 2π / SEG), calculados una vez. */
+const COS = new Float64Array(RING);
+const SIN = new Float64Array(RING);
+for (let k = 0; k < RING; k++) {
+  const th = -Math.PI / 2 + (2 * Math.PI * k) / SEG;
+  COS[k] = Math.cos(th);
+  SIN[k] = Math.sin(th);
+}
 
 /** Vértices e índices del tubo de un punto y de una tapa. */
 export const RIM_PIECE_VERTICES = S * RING;
@@ -124,13 +132,6 @@ interface Section {
   k?: number;
 }
 
-/** Desplazamiento de un punto de la sección (x a lo largo de n, z a lo largo de m), con el inglete si lo hay. */
-function offsetOf(s: Section, x: number, z: number): V3 {
-  const p: V3 = [s.n[0] * x + s.m[0] * z, s.n[1] * x + s.m[1] * z, s.n[2] * x + s.m[2] * z];
-  if (!s.b || !s.k) return p;
-  const e = dot(p, s.b) * s.k;
-  return [p[0] + s.b[0] * e, p[1] + s.b[1] * e, p[2] + s.b[2] * e];
-}
 
 /** Datos de un punto leídos de los búferes. */
 interface PieceGeom {
@@ -184,8 +185,6 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
   const an = (RIM_DEPTH_YARNS * d) / 2;
   const am = (RIM_HEIGHT_YARNS * d) / 2;
   const pinch = RIM_PINCH_YARNS * d;
-  const thetas = new Float64Array(RING);
-  for (let k = 0; k < RING; k++) thetas[k] = -Math.PI / 2 + (2 * Math.PI * k) / SEG;
 
   /** Semiejes en la fracción `u` del punto (pinza en los límites de punto). */
   const axes = (u: number): [number, number] => {
@@ -193,16 +192,19 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
     return [Math.max(an - p, an * 0.25), Math.max(am - p, am * 0.25)];
   };
 
-  const putVertex = (pos: V3, nor: V3, uu: number, vv: number, y: number, lp: number): number => {
+  const P = b.positions;
+  const Nm = b.normals;
+  const UV = b.uvs;
+  const putVertex = (px: number, py: number, pz: number, nx: number, ny: number, nz: number, uu: number, vv: number, y: number, lp: number): number => {
     const k3 = v * 3;
-    b.positions[k3] = pos[0];
-    b.positions[k3 + 1] = pos[1];
-    b.positions[k3 + 2] = pos[2];
-    b.normals[k3] = nor[0];
-    b.normals[k3 + 1] = nor[1];
-    b.normals[k3 + 2] = nor[2];
-    b.uvs[v * 2] = uu;
-    b.uvs[v * 2 + 1] = vv;
+    P[k3] = px;
+    P[k3 + 1] = py;
+    P[k3 + 2] = pz;
+    Nm[k3] = nx;
+    Nm[k3 + 1] = ny;
+    Nm[k3 + 2] = nz;
+    UV[v * 2] = uu;
+    UV[v * 2 + 1] = vv;
     b.yarn[v] = y;
     b.loop[v] = lp;
     return v++;
@@ -215,26 +217,66 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
     ix += 3;
   };
 
+  // Largo de arco acumulado y coeficientes de la normal de la sección para los últimos semiejes (casi todas las
+  // secciones repiten u = 0, ½ o 1). Como n y m son ortonormales, la normal (cos/a · n + sin/c · m) normalizada es
+  // α · n + β · m, con α y β que dependen solo de los semiejes.
+  const arcs = new Float64Array(RING);
+  const alpha = new Float64Array(RING);
+  const beta = new Float64Array(RING);
+  let arcA = NaN;
+  let arcC = NaN;
+  const arcsFor = (a: number, c: number): Float64Array => {
+    if (a === arcA && c === arcC) return arcs;
+    let arc = 0;
+    let px = 0;
+    let pz = 0;
+    for (let k = 0; k < RING; k++) {
+      const x = a * COS[k]!;
+      const z = c * SIN[k]!;
+      if (k > 0) arc += Math.hypot(x - px, z - pz);
+      px = x;
+      pz = z;
+      arcs[k] = arc;
+      const nx = COS[k]! / a;
+      const nz = SIN[k]! / c;
+      const l = Math.sqrt(nx * nx + nz * nz);
+      alpha[k] = l > 1e-12 ? nx / l : 1;
+      beta[k] = l > 1e-12 ? nz / l : 0;
+    }
+    arcA = a;
+    arcC = c;
+    return arcs;
+  };
+
+  /** Escribe el punto (x, z) de la sección `s` (con el inglete si lo hay) en `tmp`. */
+  const tmp = new Float64Array(3);
+  const place = (s: Section, x: number, z: number): void => {
+    let ox = s.n[0] * x + s.m[0] * z;
+    let oy = s.n[1] * x + s.m[1] * z;
+    let oz = s.n[2] * x + s.m[2] * z;
+    if (s.b && s.k) {
+      const e = (ox * s.b[0] + oy * s.b[1] + oz * s.b[2]) * s.k;
+      ox = ox + s.b[0] * e;
+      oy = oy + s.b[1] * e;
+      oz = oz + s.b[2] * e;
+    }
+    tmp[0] = s.c[0] + ox;
+    tmp[1] = s.c[1] + oy;
+    tmp[2] = s.c[2] + oz;
+  };
+
   /** Sección: SEG + 1 vértices (el último repite el primero, con otra v, por la costura de la uv). */
-  const putSection = (s: Section, y: number, lp: number): number => {
+  const putSection = (s: Section, u: number, y: number, lp: number): number => {
     const first = v;
-    const [a, c] = axes(s.u);
+    const [a, c] = axes(u);
     // v crece con el largo de arco desde abajo (donde el tubo entra en la tela), por afuera y hacia arriba,
     // en la misma escala que el punto (1 = alto de la vuelta): el relieve no se estira sobre el tubo.
-    let arc = 0;
-    let prev: [number, number] | null = null;
+    const arc = arcsFor(a, c);
     for (let k = 0; k < RING; k++) {
-      const th = thetas[k]!;
-      const x = a * Math.cos(th);
-      const z = c * Math.sin(th);
-      if (prev) arc += Math.hypot(x - prev[0], z - prev[1]);
-      prev = [x, z];
-      const o = offsetOf(s, x, z);
-      const pos: V3 = [s.c[0] + o[0], s.c[1] + o[1], s.c[2] + o[2]];
-      const nx = Math.cos(th) / a;
-      const nz = Math.sin(th) / c;
-      const nor = unit([s.n[0] * nx + s.m[0] * nz, s.n[1] * nx + s.m[1] * nz, s.n[2] * nx + s.m[2] * nz], s.n);
-      putVertex(pos, nor, s.u, 1 - c / h + arc / h, y, lp);
+      place(s, a * COS[k]!, c * SIN[k]!);
+      const al = alpha[k]!;
+      const be = beta[k]!;
+      putVertex(tmp[0]!, tmp[1]!, tmp[2]!, s.n[0] * al + s.m[0] * be, s.n[1] * al + s.m[1] * be, s.n[2] * al + s.m[2] * be, u, 1 - c / h + arc[k]! / h, y, lp);
     }
     return first;
   };
@@ -242,15 +284,15 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
   /** Tapa plana en un extremo abierto; `outward` = +1 en el final del tramo, −1 en el inicio. */
   const putCap = (s: Section, outward: 1 | -1, y: number, lp: number, stitch: number) => {
     const [a, c] = axes(s.u);
-    const nor: V3 = scale(s.t, outward);
-    const center = putVertex(s.c, nor, s.u, 1, y, lp);
+    const nx = s.t[0] * outward;
+    const ny = s.t[1] * outward;
+    const nz = s.t[2] * outward;
+    const center = putVertex(s.c[0], s.c[1], s.c[2], nx, ny, nz, s.u, 1, y, lp);
     for (let k = 0; k < SEG; k++) {
-      const th = thetas[k]!;
-      const x = a * Math.cos(th);
-      const z = c * Math.sin(th);
-      const o = offsetOf(s, x, z);
-      const pos: V3 = [s.c[0] + o[0], s.c[1] + o[1], s.c[2] + o[2]];
-      putVertex(pos, nor, s.u + x / w, 1 + z / h, y, lp);
+      const x = a * COS[k]!;
+      const z = c * SIN[k]!;
+      place(s, x, z);
+      putVertex(tmp[0]!, tmp[1]!, tmp[2]!, nx, ny, nz, s.u + x / w, 1 + z / h, y, lp);
     }
     // (C, Rk, Rk+1) mira hacia −t con este marco (n × m = −t): sirve para el inicio; el final va al revés.
     for (let k = 0; k < SEG; k++) {
@@ -261,6 +303,7 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
     }
   };
 
+  const rows = new Int32Array(S);
   for (const path of paths) {
     const pieces = path.pieces;
     const n = pieces.length;
@@ -305,16 +348,14 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
       const g = geo[i]!;
       const y = b.yarn[piece.base + piece.bp]!;
       const lp = b.loop[piece.base + piece.bp]!;
-      const rows: number[] = [];
       for (let k = 0; k < S; k++) {
-        let s: Section;
-        if (k === 0) s = { ...bounds[i]!, u: piece.u0 };
-        else if (k === S - 1) s = { ...bounds[i + 1]!, u: piece.u1 };
+        // Los extremos usan el marco compartido del límite (con la u de este punto); los del medio, uno propio.
+        if (k === 0) rows[k] = putSection(bounds[i]!, piece.u0, y, lp);
+        else if (k === S - 1) rows[k] = putSection(bounds[i + 1]!, piece.u1, y, lp);
         else {
           const u = piece.u0 + ((piece.u1 - piece.u0) * k) / (S - 1);
-          s = frame(lerp(g.p0, g.p1, u), g.t, unit(lerp(g.n0, g.n1, u), g.n0), path.up, u);
+          rows[k] = putSection(frame(lerp(g.p0, g.p1, u), g.t, unit(lerp(g.n0, g.n1, u), g.n0), path.up, u), u, y, lp);
         }
-        rows.push(putSection(s, y, lp));
       }
       // Con m = ±(n × t): m × n = ±t. Con +, (A, B, A+1) mira hacia afuera.
       const out = dot(cross(bounds[i]!.m, bounds[i]!.n), g.t) >= 0;

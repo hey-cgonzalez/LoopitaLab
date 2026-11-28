@@ -21,7 +21,7 @@
  * remate invisible (los últimos puntos bajan hasta dejar el borde sin escalón).
  */
 import { STITCHES, concreteRounds, exceedsExpansionLimits, expandRound, type ConcreteRound, type ExpandedStitch, type Item, type Part, type PartProfile, type Round } from "@loopitalab/pattern-core";
-import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, ringTurn, stitchWidthOf, type FinishSpec, type PanelGeometry, type RingGeometry, type RingPoint } from "./geometry.ts";
+import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, ringPoint, ringTurn, stitchWidthOf, type FinishSpec, type PanelGeometry, type RingGeometry, type RingPoint } from "./geometry.ts";
 import { RIM_DEPTH_YARNS, RIM_MIN_APOTHEM_RATIO, RIM_MIN_CHORD_RATIO, RIM_MIN_PIECE_SPAN, RIM_YARN_TO_STITCH_RATIO, rimSize, writeRim, type RimPath, type RimPiece } from "./rim.ts";
 import { LOOP_BACK, LOOP_BOTH, LOOP_FRONT, type PartMesh, type PartMeshOptions, type Vec3 } from "./types.ts";
 
@@ -285,6 +285,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   const complete = R > 0 && sCount === totalStitches;
   const finish: FinishSpec | null = rg && complete && rg.count === R + 1 ? invisibleFinish(rg, ringPhase, plans[R - 1]!.produced) : null;
   const finishRound = finish ? R - 1 : -1;
+  const finishRing = finish ? finish.ring : -1;
   const finishFrom = finish ? roundStart[R - 1]! + Math.round(plans[R - 1]!.produced * finish.from) : sCount;
 
   // Borde con volumen (R2) de la vuelta abierta: la última incluida y, si quedó a medias, lo que falta cubrir de la anterior.
@@ -448,7 +449,8 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
       normals[k3 + 2] = 1;
     } else {
       const jj = j > ringLast ? ringLast : j;
-      const p = finishedRingPoint(rg!, ringPhase, finish, jj, f, scratch);
+      // El remate solo toca el anillo de arriba de la última vuelta: el resto va directo a `ringPoint` (camino caliente).
+      const p = finishRing === jj ? finishedRingPoint(rg!, ringPhase, finish, jj, f, scratch) : ringPoint(rg!, ringPhase, jj, f, scratch);
       const cs = Math.cos(p.angle);
       const sn = Math.sin(p.angle);
       positions[k3] = p.r * cs;

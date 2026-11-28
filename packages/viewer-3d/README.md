@@ -139,7 +139,16 @@ Medida el 2026-11-14 en un Apple M1 (8 núcleos, 8 GB) con Node 24.16. Son media
 |---|---|---|---|
 | `partProfile`, fixture A | 0,045 ms | 0,1 ms | 3 ms (con `concreteRounds`) |
 | `buildPartMesh`, fixture A (1.800 puntos, 7.254 vértices, 3.654 triángulos) | 0,72 a 0,90 ms | 1,8 ms | 10 ms |
-| Con R2 (7.394 vértices, 3.810 triángulos), medido el 2026-11-28 en otro equipo de desarrollo: 0,97 a 1,05 ms frente a 0,93 a 1,05 ms sin R2 en el mismo equipo | | | |
+
+
+Con R2 (borde y remate), medido el 2026-11-28 en otro equipo de desarrollo, alternando procesos con `main` (5 corridas del método de `perf.test.ts`) y en régimen (1.000 llamadas calentadas):
+
+| Paso | `main` | R2 | En régimen, `main` → R2 | Presupuesto del ADR |
+|---|---|---|---|---|
+| `buildPartMesh`, fixture A (R2: 7.394 vértices, 3.810 triángulos) | 0,87 a 0,90 ms | 0,90 a 1,04 ms | — | 10 ms |
+| `buildScene` completa | 2,01 a 2,41 ms | 2,65 a 3,02 ms | 1,53 → 1,70 ms (+11 %) | — (R2-11) |
+| `buildScene` con una parte editada | 0,37 a 0,69 ms | 0,69 a 0,71 ms | 0,27 → 0,30 ms (+11 %) | 3 ms |
+
 | `buildScene` completa (14 instancias, 4.036 puntos) | 1,6 a 1,75 ms | 3,5 ms | — |
 | `buildScene` con una parte editada (1 malla reconstruida, prefijo reutilizado) | 0,41 a 0,50 ms | 1 ms | 3 ms |
 
