@@ -204,7 +204,12 @@ test("fuera de los límites recomendados (60.900 puntos): el editor responde baj
     paint3d: pick(s, "edit-to-paint-3d", "text"),
     reemplazadas: s.coalesced,
     actualizandoVisto: await updatingSeen(page),
-    contadores: { buildScene: c1.controller.buildScene - c0.controller.buildScene, deferred: c1.controller.deferred - c0.controller.deferred, superseded: c1.controller.superseded - c0.controller.superseded },
+    contadores: {
+      buildScene: c1.controller.buildScene - c0.controller.buildScene,
+      deferred: c1.controller.deferred - c0.controller.deferred,
+      superseded: c1.controller.superseded - c0.controller.superseded,
+      horneadosSombra: c1.renderer.contactShadowBakes - c0.renderer.contactShadowBakes,
+    },
     perdidas: s.dropped,
     tramos: s.spans,
   };
@@ -218,6 +223,9 @@ test("fuera de los límites recomendados (60.900 puntos): el editor responde baj
   expect(result.contadores.buildScene, "reconstrucciones (nunca más que las ediciones)").toBeLessThanOrEqual(result.contadores.deferred);
   expect(result.actualizandoVisto, "«Actualizando 3D…» visible mientras tanto").toBeGreaterThan(0);
   expect(c1.policy).toMatchObject({ mode: "degraded", lod: "smooth" });
+  // R1-15: la sombra de contacto no se hornea con cada tecla (con 60.900 puntos en la CI eso alargaba la respuesta del
+  // editor y CA4-P5 marcaba una validación dentro): una ráfaga de ediciones se junta en un horneado al asentarse.
+  expect(result.contadores.horneadosSombra, "horneados de la sombra durante 50 ediciones").toBeLessThanOrEqual(5);
   // En la CI (SwiftShader en runners compartidos) el p95 varió entre 126 y 243 ms con el mismo código: ahí solo se
   // informa (`E2E_P8_REPORT_ONLY=1`). En local y en el equipo de referencia se exige.
   if (P8_REPORT_ONLY) {

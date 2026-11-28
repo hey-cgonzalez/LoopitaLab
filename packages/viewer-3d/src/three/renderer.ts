@@ -6,12 +6,28 @@
  * componente. Nunca recalcula conteos: dibuja las mallas de `buildScene`.
  */
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Lod, PartMesh, SceneInstance, SceneUpdate, SurfaceLook } from "../types.ts";
-import { MAX_YARNS } from "./constants.ts";
+import {
+  ENVIRONMENT_BLUR_SIGMA,
+  ENVIRONMENT_INTENSITY,
+  ENVIRONMENT_SIZE,
+  FILL_LIGHT_DIRECTION,
+  FILL_LIGHT_INTENSITY,
+  KEY_LIGHT_DIRECTION,
+  KEY_LIGHT_INTENSITY,
+  CONTACT_SHADOW_IDLE_TIMEOUT_MS,
+  CONTACT_SHADOW_SETTLE_MS,
+  MAX_YARNS,
+  SHADOW_MAP_ENABLED,
+  SHADOW_MAP_SIZE,
+  TONE_MAPPING,
+} from "./constants.ts";
+import { ContactShadow } from "./contact-shadow.ts";
 import { createBaseMaterial, createFiberMaterial, createYarnTable, writeLooks, type FiberMaterial } from "./material.ts";
 import { createStitchNormalMap } from "./normal-map.ts";
 import { PartBuffers } from "./part-buffers.ts";
-import { meshStitches, stitchLocation, vertexRangeOfStitches, viewerPolicy, type ViewerPolicy } from "./policy.ts";
+import { contactShadowLayout, meshStitches, stitchLocation, vertexRangeOfStitches, viewerPolicy, type ViewerPolicy } from "./policy.ts";
 
 /** Lo que el renderer necesita de `buildScene` (`SceneResult` cumple esta forma). */
 export interface RendererScene {
@@ -61,6 +77,8 @@ export interface RendererStats {
   /** Entradas de la tabla por lana que cambiaron. */
   lookEntriesChanged: number;
   capacityGrowths: number;
+  /** Horneados de la sombra de contacto (solo cuando cambia la geometría o los `bounds`; R1). */
+  contactShadowBakes: number;
   // Estado actual (no acumulado):
   programs: number;
   programNames: string[];
@@ -75,6 +93,13 @@ export interface RendererStats {
   triangles: number;
   geometries: number;
   textures: number;
+  /** Entorno puesto (`scene.environment` del visor) y sombra de contacto visible. */
+  environment: boolean;
+  contactShadow: boolean;
+  /** Tiempo de CPU del último horneado de la sombra (ms, sin esperar a la GPU); 0 si no hubo. */
+  lastContactShadowMs: number;
+  /** Hay un horneado de la sombra programado para cuando el hilo esté libre (después de una edición). */
+  contactShadowPending: boolean;
 }
 
 export interface AmigurumiRenderer {
@@ -112,6 +137,17 @@ export interface ThreeRendererOptions {
   limitedContext?: boolean;
   /** Color de fondo #RRGGBB. */
   background?: string;
+  /** Sombras propias (`shadowMap`). Por omisión, `SHADOW_MAP_ENABLED` (apagadas). */
+  shadowMap?: boolean;
+  /** Tone mapping. Por omisión, `TONE_MAPPING` (`"canvas"`: no se toca el del lienzo). */
+  toneMapping?: "canvas" | "aces" | "agx";
+  /**
+   * Programa trabajo para cuando la edición se asiente y devuelve cómo cancelarlo. Lo usa el horneado de la sombra
+   * después de una edición (enmienda R1-15). Por omisión, `CONTACT_SHADOW_SETTLE_MS` sin ediciones nuevas y después
+   * `requestIdleCallback` (con `CONTACT_SHADOW_IDLE_TIMEOUT_MS`). Las pruebas pasan uno manual. La función devuelta
+   * debe cancelar de verdad: un programador que no cancela deja un horneado viejo sin forma de cancelarse.
+   */
+  scheduleIdle?: (fn: () => void) => () => void;
 }
 
 interface PartEntry {
@@ -120,6 +156,62 @@ interface PartEntry {
 }
 
 const ROOT_NAME = "loopita-amigurumi";
+const SCENERY_NAME = "loopita-escena";
+
+const unit = (v: readonly [number, number, number]) => new THREE.Vector3(...v).normalize();
+
+/**
+ * Espera a que la GPU termine lo encolado (lectura de un píxel). Con WebGL por software (la CI), el PMREM del entorno
+ * (sobre todo compilar sus sombreadores) deja del orden de 1 s de trabajo que la GPU hace recién al presentar un
+ * frame: sin esperar, lo pagaba una de las primeras ediciones (enmienda R1-13). Con GPU real cuesta milisegundos.
+ */
+function waitForGpu(gl: THREE.WebGLRenderer): void {
+  const ctx = gl.getContext?.();
+  if (!ctx || typeof ctx.readPixels !== "function") return;
+  try {
+    ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, new Uint8Array(4));
+  } catch {
+    // sin lectura posible (contexto perdido): no se espera
+  }
+}
+
+/**
+ * Espera a que la geometría se asiente (`CONTACT_SHADOW_SETTLE_MS` sin ediciones nuevas: cada edición cancela y vuelve
+ * a programar) y después a que el hilo quede libre (`requestIdleCallback` con `CONTACT_SHADOW_IDLE_TIMEOUT_MS`, o
+ * `setTimeout` donde no existe).
+ */
+function defaultScheduleIdle(fn: () => void): () => void {
+  const g = globalThis as unknown as {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  let idle: number | null = null;
+  const settle = setTimeout(() => {
+    if (typeof g.requestIdleCallback === "function") idle = g.requestIdleCallback(fn, { timeout: CONTACT_SHADOW_IDLE_TIMEOUT_MS });
+    else fn();
+  }, CONTACT_SHADOW_SETTLE_MS);
+  return () => {
+    clearTimeout(settle);
+    if (idle !== null) g.cancelIdleCallback?.(idle);
+  };
+}
+
+/**
+ * `RoomEnvironment` filtrado por `PMREMGenerator` (sin red ni archivos). Libera la sala y el generador. Devuelve el
+ * destino completo: liberar solo su textura deja vivo el framebuffer (hay que llamar `dispose()` del destino).
+ */
+function createEnvironment(gl: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(gl);
+  const room = new RoomEnvironment();
+  try {
+    const target = pmrem.fromScene(room, ENVIRONMENT_BLUR_SIGMA, 0.1, 100, { size: ENVIRONMENT_SIZE });
+    target.texture.name = "loopita-entorno";
+    return target;
+  } finally {
+    room.dispose();
+    pmrem.dispose();
+  }
+}
 
 export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRenderer {
   const { gl, scene, camera, invalidate } = opts;
@@ -133,14 +225,72 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
   const root = new THREE.Group();
   root.name = ROOT_NAME;
   root.rotation.x = -Math.PI / 2; // la pieza crece hacia +z; se muestra de pie (+y)
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xb8a99a, 1.1);
-  const dir = new THREE.DirectionalLight(0xffffff, 1.6);
-  dir.position.set(3, 4, 6);
-  camera.add(dir); // la luz sigue a la cámara
-  if (!camera.parent) scene.add(camera);
-  scene.add(hemi, root);
+
+  // Escena (R1). Todo lo que cambia los programas (tone mapping, sombras propias, entorno y luces) se fija antes de
+  // `precompile`: los dos programas del material quedan compilados con la escena real.
+  const shadowMapOn = opts.shadowMap ?? SHADOW_MAP_ENABLED;
+  const toneMappingMode = opts.toneMapping ?? TONE_MAPPING;
+  const previousToneMapping = gl.toneMapping;
+  if (toneMappingMode === "aces") gl.toneMapping = THREE.ACESFilmicToneMapping;
+  else if (toneMappingMode === "agx") gl.toneMapping = THREE.AgXToneMapping;
+  const previousShadowMap = { enabled: gl.shadowMap.enabled, type: gl.shadowMap.type, autoUpdate: gl.shadowMap.autoUpdate };
+  if (shadowMapOn) {
+    gl.shadowMap.enabled = true;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    gl.shadowMap.autoUpdate = false; // la luz es fija: el mapa se rehace solo cuando cambia la geometría
+  }
+
+  // Luz principal y relleno **fijas en el mundo** (no siguen a la cámara): la pieza se ve como sobre una mesa, la
+  // sombra de contacto y las sombras propias (si se encienden) quedan coherentes con la luz sin trabajo por frame, y
+  // el sombreado no cambia con el zoom. El relleno (del lado opuesto) y el entorno impiden que el lado de atrás quede
+  // negro (prueba E2E "de espaldas").
+  const scenery = new THREE.Group();
+  scenery.name = SCENERY_NAME;
+  const keyDirection = unit(KEY_LIGHT_DIRECTION);
+  const fillDirection = unit(FILL_LIGHT_DIRECTION);
+  const key = new THREE.DirectionalLight(0xffffff, KEY_LIGHT_INTENSITY);
+  key.name = "loopita-luz-principal";
+  const fill = new THREE.DirectionalLight(0xffffff, FILL_LIGHT_INTENSITY);
+  fill.name = "loopita-luz-relleno";
+  if (shadowMapOn) {
+    key.castShadow = true;
+    key.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    key.shadow.bias = -0.0005;
+    key.shadow.normalBias = 0.02;
+  }
+  const contact = new ContactShadow();
+  scenery.add(key, key.target, fill, fill.target, contact.plane);
+  /** Ubica las luces alrededor de la esfera de la escena: su dirección no cambia; la posición solo importa a la sombra. */
+  const placeLights = (center: THREE.Vector3, radius: number) => {
+    const r = radius > 0 && Number.isFinite(radius) ? radius : 1;
+    key.target.position.copy(center);
+    key.position.copy(center).addScaledVector(keyDirection, 2 * r);
+    fill.target.position.copy(center);
+    fill.position.copy(center).addScaledVector(fillDirection, 2 * r);
+    if (shadowMapOn) {
+      const c = key.shadow.camera;
+      c.left = -1.2 * r;
+      c.right = 1.2 * r;
+      c.top = 1.2 * r;
+      c.bottom = -1.2 * r;
+      c.near = 0.05 * r;
+      c.far = 4 * r;
+      c.updateProjectionMatrix();
+      gl.shadowMap.needsUpdate = true;
+    }
+    scenery.updateMatrixWorld(true);
+  };
+  placeLights(new THREE.Vector3(), 1);
+  scene.add(scenery, root);
+
   const previousBackground = scene.background;
   scene.background = new THREE.Color(opts.background ?? "#F3EFE9");
+  const previousEnvironment = scene.environment;
+  const previousEnvironmentIntensity = scene.environmentIntensity;
+  let environmentTarget = createEnvironment(gl);
+  let environment = environmentTarget.texture;
+  scene.environment = environment;
+  scene.environmentIntensity = ENVIRONMENT_INTENSITY;
 
   const parts = new Map<string, PartEntry>();
   let looks: readonly SurfaceLook[] = [];
@@ -152,7 +302,10 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
   let appliedPixelRatio: number | null | undefined;
   let highlight: HighlightTarget | null = null;
   let disposed = false;
-  const counters = { setSceneCalls: 0, setLooksCalls: 0, previewCalls: 0, partsUploaded: 0, partsRecolored: 0, partsKept: 0, attributesMarked: 0, bytesMarked: 0, lookEntriesChanged: 0, capacityGrowths: 0 };
+  /** El trabajo de GPU del entorno ya terminó (se espera una vez, en el primer `setScene` que dibuja piezas). */
+  let environmentSettled = false;
+  let lastContactShadowMs = 0;
+  const counters = { setSceneCalls: 0, setLooksCalls: 0, previewCalls: 0, partsUploaded: 0, partsRecolored: 0, partsKept: 0, attributesMarked: 0, bytesMarked: 0, lookEntriesChanged: 0, capacityGrowths: 0, contactShadowBakes: 0 };
 
   const applyPixelRatio = (max: number | null) => {
     if (appliedPixelRatio === max) return;
@@ -199,6 +352,66 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       entry.buffers.dispose();
     }
     parts.clear();
+    cancelPendingScenery();
+    contact.hide();
+  };
+
+  // Horneado diferido (enmienda R1-15): después de una edición, la sombra se rehace cuando la geometría se asienta y
+  // el hilo queda libre, nunca dentro de la edición. Una ráfaga de ediciones se junta en un solo horneado.
+  const scheduleIdle = opts.scheduleIdle ?? defaultScheduleIdle;
+  let cancelScenery: (() => void) | null = null;
+  const cancelPendingScenery = () => {
+    cancelScenery?.();
+    cancelScenery = null;
+  };
+  const scheduleScenery = () => {
+    cancelPendingScenery();
+    cancelScenery = scheduleIdle(() => {
+      cancelScenery = null;
+      // Con el contexto perdido no se hornea: el dibujo no haría nada y el contador mentiría. Al restaurarse, la escena
+      // se hornea al momento (QA R1-15).
+      if (disposed || parts.size === 0 || gl.getContext()?.isContextLost?.() === true) return;
+      refreshScenery();
+      invalidate();
+    });
+  };
+  /** Si hay un horneado pendiente, lo hace ya (antes de una captura). */
+  const flushScenery = () => {
+    if (cancelScenery && parts.size > 0) refreshScenery();
+  };
+
+  const allMeshes = (): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    for (const e of parts.values()) out.push(...e.meshes);
+    return out;
+  };
+
+  /** Caja de las partes en coordenadas del mundo (sin la sombra ni las luces); vacía si no hay partes. */
+  const worldBox = (): THREE.Box3 => {
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const e of parts.values()) {
+      const local = e.buffers.geometry.boundingBox;
+      if (!local) continue;
+      for (const m of e.meshes) box.union(local.clone().applyMatrix4(m.matrixWorld));
+    }
+    return box;
+  };
+
+  /** Sombra de contacto y luces según la geometría actual. Solo la llama `setScene` cuando cambió la geometría. */
+  const refreshScenery = () => {
+    cancelPendingScenery();
+    const box = worldBox();
+    const layout = box.isEmpty() ? null : contactShadowLayout(box.min.toArray(), box.max.toArray());
+    const meshes = allMeshes();
+    const t0 = performance.now();
+    contact.bake(gl, meshes, layout);
+    lastContactShadowMs = performance.now() - t0;
+    if (layout && meshes.length > 0) {
+      counters.contactShadowBakes++;
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      placeLights(sphere.center, sphere.radius);
+    }
   };
 
   const syncLooks = () => {
@@ -223,20 +436,45 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     };
     const probe = new PartBuffers(probeMesh);
     const mesh = new THREE.Mesh(probe.geometry, fiber.relief);
+    mesh.castShadow = mesh.receiveShadow = shadowMapOn;
     root.add(mesh);
+    contact.plane.visible = true; // su programa también se compila al montar
     try {
       for (const lod of ["relief", "smooth"] as const) {
         mesh.material = fiber[lod];
         gl.compile(scene, camera);
       }
+      // Horneado de sonda: compila los programas de profundidad y desenfoque con el destino real.
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(mesh);
+      contact.bake(gl, [mesh], contactShadowLayout(box.min.toArray(), box.max.toArray()));
     } finally {
       root.remove(mesh);
+      contact.hide();
+      contact.bakes = 0;
       probe.dispose();
     }
   };
 
   syncLooks();
   precompile();
+
+  // Con el contexto restaurado, `three` vuelve a crear los destinos vacíos: el entorno y la sombra horneada se pierden.
+  // Se rehacen una vez (no es una edición).
+  const onContextRestored = () => {
+    if (disposed) return;
+    environmentTarget.dispose(); // destino y textura
+    environmentTarget = createEnvironment(gl);
+    environment = environmentTarget.texture;
+    scene.environment = environment;
+    environmentSettled = parts.size > 0;
+    if (parts.size > 0) {
+      waitForGpu(gl);
+      refreshScenery();
+    }
+    invalidate();
+  };
+  gl.domElement?.addEventListener?.("webglcontextrestored", onContextRestored);
 
   const renderer: AmigurumiRenderer = {
     get policy() {
@@ -252,11 +490,18 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       looks = nextLooks;
       syncLooks();
       if (policy.mode === "silhouettes") {
-        // Sobre SCENE_HARD_STITCH_CAP no se arma ni se sube nada: la aplicación muestra las siluetas.
+        // Sobre SCENE_HARD_STITCH_CAP no se arma ni se sube nada (tampoco se hornea la sombra): la aplicación
+        // muestra las siluetas.
         clearParts();
         applyPixelRatio(policy.maxPixelRatio);
         invalidate();
         return policy;
+      }
+      // Antes de la primera escena con piezas (en la carga), se espera a que la GPU termine el entorno: así ese
+      // costo nunca cae sobre una edición. En `silhouettes` no se espera: no se dibuja nada (CA4-P9).
+      if (!environmentSettled && instances.length > 0) {
+        environmentSettled = true;
+        waitForGpu(gl);
       }
       const updates = new Map<string, SceneUpdate>();
       for (const u of input.updates ?? []) updates.set(u.partId, u);
@@ -266,11 +511,18 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         if (list) list.push(inst);
         else byPart.set(inst.partId, [inst]);
       }
+      // La sombra de contacto se hornea solo si cambió la geometría: partes nuevas, quitadas o rearmadas, copias
+      // agregadas o quitadas, o matrices distintas. `recolored` y `kept` no la tocan.
+      let geometryChanged = false;
+      // Otra escena (partes nuevas o quitadas): la sombra se hornea ya. Una edición de piezas que ya estaban: se
+      // difiere (R1-15).
+      let partsChanged = false;
       for (const [partId, entry] of parts) {
         if (byPart.has(partId)) continue;
         for (const m of entry.meshes) root.remove(m);
         entry.buffers.dispose();
         parts.delete(partId);
+        geometryChanged = partsChanged = true;
       }
       for (const [partId, list] of byPart) {
         const mesh = list[0]!.mesh;
@@ -279,11 +531,13 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
           const buffers = new PartBuffers(mesh);
           entry = { buffers, meshes: [] };
           parts.set(partId, entry);
+          geometryChanged = partsChanged = true;
           counters.partsUploaded++;
           counters.attributesMarked += buffers.lastUpload.attributes;
           counters.bytesMarked += buffers.lastUpload.bytes;
         } else if (entry.buffers.source !== mesh) {
           const st = entry.buffers.write(mesh);
+          geometryChanged = true;
           counters.partsUploaded++;
           counters.attributesMarked += st.attributes;
           counters.bytesMarked += st.bytes;
@@ -307,21 +561,32 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
           } else counters.partsKept++;
         }
         // Una malla de three por copia, todas con la misma geometría.
-        while (entry.meshes.length > list.length) root.remove(entry.meshes.pop()!);
+        while (entry.meshes.length > list.length) {
+          root.remove(entry.meshes.pop()!);
+          geometryChanged = true;
+        }
         list.forEach((inst, k) => {
           let m = entry.meshes[k];
           if (!m) {
             m = new THREE.Mesh(entry.buffers.geometry, fiber[policy.lod]);
             m.matrixAutoUpdate = false;
             m.name = `${partId}#${inst.copy}`;
+            m.castShadow = m.receiveShadow = shadowMapOn;
             entry.meshes.push(m);
             root.add(m);
+            geometryChanged = true;
           }
           m.geometry = entry.buffers.geometry;
           m.userData = { partId, copy: inst.copy };
+          const e = m.matrix.elements;
+          if (inst.matrix.length !== 16 || inst.matrix.some((x, i) => x !== e[i])) geometryChanged = true;
           m.matrix.fromArray(inst.matrix);
           m.matrixWorldNeedsUpdate = true;
         });
+      }
+      if (geometryChanged) {
+        if (partsChanged || !contact.plane.visible) refreshScenery();
+        else scheduleScenery();
       }
       refreshHighlightRange();
       refreshMaterials();
@@ -383,19 +648,14 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
 
     bounds() {
       if (parts.size === 0) return null;
-      root.updateMatrixWorld(true);
-      const box = new THREE.Box3();
-      for (const e of parts.values()) {
-        const local = e.buffers.geometry.boundingBox;
-        if (!local) continue;
-        for (const m of e.meshes) box.union(local.clone().applyMatrix4(m.matrixWorld));
-      }
+      const box = worldBox(); // solo las partes: ni la sombra de contacto ni las luces
       if (box.isEmpty()) return null;
       const s = box.getBoundingSphere(new THREE.Sphere());
       return { center: [s.center.x, s.center.y, s.center.z], radius: s.radius };
     },
 
     async snapshot({ width, height, footer }) {
+      flushScenery(); // la captura lleva la sombra de la geometría actual
       gl.render(scene, camera);
       const src = gl.domElement;
       const out = document.createElement("canvas");
@@ -454,6 +714,10 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         triangles: gl.info.render.triangles,
         geometries: gl.info.memory.geometries,
         textures: gl.info.memory.textures,
+        environment: scene.environment === environment,
+        contactShadow: contact.plane.visible,
+        lastContactShadowMs,
+        contactShadowPending: cancelScenery !== null,
       };
     },
 
@@ -474,14 +738,21 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     dispose() {
       if (disposed) return;
       disposed = true;
+      gl.domElement?.removeEventListener?.("webglcontextrestored", onContextRestored);
+      cancelPendingScenery();
       clearParts();
-      scene.remove(root, hemi);
-      camera.remove(dir);
+      scene.remove(root, scenery);
       scene.background = previousBackground;
+      scene.environment = previousEnvironment;
+      scene.environmentIntensity = previousEnvironmentIntensity;
+      environmentTarget.dispose(); // destino y textura (liberar solo la textura dejaba vivo el framebuffer)
+      contact.dispose();
       for (const m of [fiber.relief, fiber.smooth, highlighted.relief, highlighted.smooth, base?.relief, base?.smooth]) m?.dispose();
       normalMap.dispose();
-      hemi.dispose();
-      dir.dispose();
+      key.dispose();
+      fill.dispose();
+      if (shadowMapOn) Object.assign(gl.shadowMap, previousShadowMap);
+      gl.toneMapping = previousToneMapping;
     },
   };
   return renderer;

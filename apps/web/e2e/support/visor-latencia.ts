@@ -16,7 +16,7 @@ export function rng(seed: number): Rng {
 }
 
 type ControllerCounters = { buildScene: number; partsBuilt: number; partsRecolored: number; partsKept: number; looksOnly: number; deferred: number; superseded: number };
-type RendererStats = { programs: number; attributesMarked: number; stitches: number; mode: string; lod: string; setLooksCalls: number; previewCalls: number };
+type RendererStats = { programs: number; attributesMarked: number; stitches: number; mode: string; lod: string; setLooksCalls: number; previewCalls: number; contactShadowBakes: number };
 type Hook = {
   store: { doc: unknown };
   viewer(): {
