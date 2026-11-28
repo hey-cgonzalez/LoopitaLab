@@ -3,8 +3,16 @@
  * `buildPartMesh` del cuerpo (fixture A, 39 vueltas, 1.800 puntos) y `buildScene` del escenario
  * de referencia (cuerpo más 9 partes, con 2 copias en orejas, brazos y piernas; 3 lanas).
  *
- * - Se informa la mediana de 15 corridas (después de calentar) con `t.diagnostic`.
- * - Falla si supera `FACTOR` veces la referencia registrada.
+ * - Estimador (enmienda G-E6): el **mínimo** de hasta 8 lotes de 25 muestras (tras calentar), con `gc()`
+ *   entre lotes si hay `--expose-gc`. El ruido de la máquina solo suma tiempo; una regresión sostenida sube
+ *   todas las muestras y el mínimo con ellas. Se detiene en cuanto una muestra baja del tope. Se informan
+ *   mínimo y mediana con `t.diagnostic`. (Antes: mediana de 15 corridas, que falló en CI y con `node --test`
+ *   en paralelo por un solo lote perturbado.) Las referencias y el factor no cambian: las medianas
+ *   registradas abajo quedan por encima del mínimo, así que el margen real es algo mayor.
+ * - Falla si el mínimo supera `FACTOR` veces la referencia registrada.
+ * - Sensibilidad medida (2026-11-28): con el trabajo de cada llamada multiplicado, la guardia falla desde
+ *   ×8 con factor 3 (pasa con ×6); los topes son 2 × lo medido × `FACTOR`, así que un ×2 sostenido no la
+ *   dispara: para eso habría que bajar las referencias, no el método.
  * - Referencia (R4-19): medida el 2026-11-14 en el equipo de desarrollo (Apple M1, 8 núcleos,
  *   8 GB, Node 24.16), medianas de 3 corridas de esta prueba: partProfile 0,045 ms,
  *   buildPartMesh 0,72 a 0,94 ms (7.254 vértices, 3.654 triángulos), buildScene completa del
@@ -35,17 +43,41 @@ import { METRICS, fixtureAPart, readPart, roundPieceText, withYarns } from "./su
 export const REFERENCE_MS = { profile: 0.1, mesh: 1.8, scene: 3.5, sceneEdit: 1 } as const;
 const FACTOR = Number(process.env.VIEWER_3D_PERF_FACTOR ?? (process.env.CI ? 6 : 3));
 
-function median(fn: () => void, runs = 15, warmup = 5): number {
+interface Measure {
+  /** Mínimo de las muestras: el estimador del costo intrínseco (el ruido solo suma tiempo). */
+  min: number;
+  median: number;
+  samples: number;
+}
+
+/**
+ * Mide `fn` y devuelve el mínimo de las muestras, no la mediana. El ruido de la máquina (otro proceso en el
+ * mismo núcleo, un runner de CI compartido, el GC) solo suma tiempo: nunca hace una llamada más rápida que su
+ * costo real. Una regresión sostenida, en cambio, sube **todas** las muestras y por lo tanto también el mínimo.
+ * Toma lotes de `BATCH` muestras (con `gc()` entre lotes si el proceso corre con `--expose-gc`) y se detiene en
+ * cuanto una muestra baja del `limit` (ya no puede fallar); si ninguna baja tras `MAX_BATCHES` lotes, falla.
+ */
+const BATCH = 25;
+const MAX_BATCHES = 8;
+function measure(fn: () => void, limit: number, warmup = 8): Measure {
   for (let i = 0; i < warmup; i++) fn();
   const ts: number[] = [];
-  for (let i = 0; i < runs; i++) {
-    const t = performance.now();
-    fn();
-    ts.push(performance.now() - t);
+  let min = Infinity;
+  for (let b = 0; b < MAX_BATCHES && min > limit; b++) {
+    (globalThis as { gc?: () => void }).gc?.();
+    for (let i = 0; i < BATCH; i++) {
+      const t = performance.now();
+      fn();
+      const d = performance.now() - t;
+      ts.push(d);
+      if (d < min) min = d;
+    }
   }
-  ts.sort((a, b) => a - b);
-  return ts[ts.length >> 1] as number;
+  ts.sort((x, y) => x - y);
+  return { min, median: ts[ts.length >> 1] as number, samples: ts.length };
 }
+
+const fmt = (m: Measure): string => `mín ${m.min.toFixed(3)} ms (mediana ${m.median.toFixed(3)}, ${m.samples} muestras)`;
 
 /** Escenario de referencia (ADR 0010, sección 6): cuerpo + 9 partes de 10 a 25 vueltas, 3 lanas, cambios de color en 5 vueltas. */
 function referenceScene(): WrittenPattern {
@@ -72,20 +104,22 @@ function referenceScene(): WrittenPattern {
 test(`CA4-P6: partProfile y buildPartMesh del fixture A (1.800 puntos) no superan ${FACTOR} × la referencia`, (t) => {
   const part = fixtureAPart();
   const profile = partProfile(part, METRICS);
-  const profileMs = median(() => partProfile(part, METRICS));
-  const meshMs = median(() => buildPartMesh(part, ["A", "B", "C"], profile));
+  const limit = (k: keyof typeof REFERENCE_MS): number => REFERENCE_MS[k] * FACTOR;
+  const profileM = measure(() => partProfile(part, METRICS), limit("profile"));
+  const meshM = measure(() => buildPartMesh(part, ["A", "B", "C"], profile), limit("mesh"));
   const mesh = buildPartMesh(part, ["A", "B", "C"], profile);
-  t.diagnostic(`partProfile ${profileMs.toFixed(3)} ms (referencia ${REFERENCE_MS.profile}) · buildPartMesh ${meshMs.toFixed(3)} ms (referencia ${REFERENCE_MS.mesh}) · ${mesh.vertexCount} vértices, ${mesh.indexCount / 3} triángulos`);
+  t.diagnostic(`partProfile ${fmt(profileM)} (referencia ${REFERENCE_MS.profile}) · buildPartMesh ${fmt(meshM)} (referencia ${REFERENCE_MS.mesh}) · ${mesh.vertexCount} vértices, ${mesh.indexCount / 3} triángulos`);
   assert.equal(mesh.roundStart.at(-1), 1800);
-  assert.ok(profileMs <= REFERENCE_MS.profile * FACTOR, `partProfile tardó ${profileMs.toFixed(3)} ms`);
-  assert.ok(meshMs <= REFERENCE_MS.mesh * FACTOR, `buildPartMesh tardó ${meshMs.toFixed(3)} ms`);
+  assert.ok(profileM.min <= limit("profile"), `partProfile tardó ${fmt(profileM)}`);
+  assert.ok(meshM.min <= limit("mesh"), `buildPartMesh tardó ${fmt(meshM)}`);
 });
 
 test(`CA4-P6: buildScene del escenario de referencia y con una parte editada (1 malla reconstruida) no superan ${FACTOR} × la referencia`, (t) => {
   const pattern = referenceScene();
   const metrics = () => METRICS;
   const first = buildScene({ pattern, metrics });
-  const sceneMs = median(() => buildScene({ pattern, metrics }));
+  const limit = (k: keyof typeof REFERENCE_MS): number => REFERENCE_MS[k] * FACTOR;
+  const sceneM = measure(() => buildScene({ pattern, metrics }), limit("scene"));
   // Edición: cambiar el conteo de la V33 del cuerpo, con la caché anterior (mismas referencias en las demás partes).
   const edit = (k: number): WrittenPattern => {
     const body = { ...pattern.parts[0]! };
@@ -95,13 +129,13 @@ test(`CA4-P6: buildScene del escenario de referencia y con una parte editada (1 
   let cache = first.cache;
   let k = 0;
   let rebuilt = 0;
-  const editMs = median(() => {
+  const editM = measure(() => {
     const s = buildScene({ pattern: edit(k++), metrics, previous: cache });
     cache = s.cache;
     rebuilt = s.updates.filter((u) => u.kind === "built").length;
-  });
-  t.diagnostic(`buildScene completa ${sceneMs.toFixed(3)} ms (referencia ${REFERENCE_MS.scene}; ${first.instances.length} instancias, ${first.stitchCount} puntos) · con una parte editada ${editMs.toFixed(3)} ms (referencia ${REFERENCE_MS.sceneEdit})`);
+  }, limit("sceneEdit"));
+  t.diagnostic(`buildScene completa ${fmt(sceneM)} (referencia ${REFERENCE_MS.scene}; ${first.instances.length} instancias, ${first.stitchCount} puntos) · con una parte editada ${fmt(editM)} (referencia ${REFERENCE_MS.sceneEdit})`);
   assert.equal(rebuilt, 1, "una edición reconstruye exactamente una malla");
-  assert.ok(sceneMs <= REFERENCE_MS.scene * FACTOR, `buildScene tardó ${sceneMs.toFixed(3)} ms`);
-  assert.ok(editMs <= REFERENCE_MS.sceneEdit * FACTOR, `buildScene con una edición tardó ${editMs.toFixed(3)} ms`);
+  assert.ok(sceneM.min <= limit("scene"), `buildScene tardó ${fmt(sceneM)}`);
+  assert.ok(editM.min <= limit("sceneEdit"), `buildScene con una edición tardó ${fmt(editM)}`);
 });

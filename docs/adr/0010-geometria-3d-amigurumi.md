@@ -826,3 +826,7 @@ Estos puntos tocan el **modelo canónico**: `arquitecto` no los decide solo. Cua
 - **`REFERENCE_MS.scene` cerca de lo medido**: la prueba corta da hasta 3,0 ms frente a los 3,5 ms registrados. Con el factor 3 no falla, pero `visor-3d` debe decidir en R3 si vuelve a registrar las referencias (como en T10-8, el doble de lo medido) y dejar la cifra en el comentario de `perf.test.ts`, que sigue desactualizado desde G-E5.
 - **Latencia de carga del PMREM** (R1-13, [sección 6d](#6d-enmiendas-por-r1-escena-e-iluminación-2026-11-28)): es de R1, no de esta fase, pero las dos ramas se mezclan juntas. Queda para R7.
 - **Equipo de referencia sin medir** (sigue de T12): las cifras de R2-10 y R2-11 son del M1.
+
+## Enmienda G-E6: método de medición de la guardia CA4-P6 (2026-11-28)
+
+La sección 6 y `perf.test.ts` medían la mediana de 15 corridas de un solo lote. Esa mediana falló sin cambios de código: en el PR #21 (runner de GitHub, `buildScene` con una edición en 7,3 ms frente a un tope de 6 ms) y en local con `node --test` en paralelo. Ahora la guardia usa el **mínimo** de hasta 8 lotes de 25 muestras, se detiene en cuanto una baja del tope y hace `gc()` entre lotes si existe. Las referencias (`REFERENCE_MS`) y los factores (3 local, 6 en CI) no cambian. Con 20 procesos ocupados sobre 8 núcleos: antes 13 de 60 ejecuciones fallaban, ahora 0 de 360. La guardia sigue fallando con el trabajo multiplicado por 8 (pasa con 6); un ×2 no la dispara, como antes. Los presupuestos de la sección 6 no cambian.
