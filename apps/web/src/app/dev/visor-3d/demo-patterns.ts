@@ -82,6 +82,23 @@ export function cylinderText(name = "Cilindro", yarnId = "A", copies?: number, h
  * Hocico con los aumentos de un solo lado (R5, ADR 0015, sección 3): desde la V3 los aumentos van en la primera mitad
  * de la vuelta y la otra mitad es de pb. Abierto arriba (se cose así), así que no se rellena; la asimetría sí se ve.
  */
+/**
+ * Hocico con los aumentos en **media vuelta** (R5): desde la V3, tres aumentos repartidos en la primera mitad y 6 pb
+ * seguidos; la otra mitad no crece. Es el caso más marcado de la asimetría (unos 0,15 cm de corrimiento por vuelta).
+ */
+export function halfSnoutText(name = "Hocico", yarnId = "A"): string {
+  return [
+    ...head(name, { yarn: yarnId }),
+    "V1: 6 pb en AM (6)",
+    "V2: aum x6 (12)",
+    "V3: [pb, aum] x3, pb 6 (15)",
+    "V4: [pb 2, aum] x3, pb 6 (18)",
+    "V5: [pb 3, aum] x3, pb 6 (21)",
+    "V6: [pb 4, aum] x3, pb 6 (24)",
+    "V7-10: 24 pb (24)",
+  ].join("\n");
+}
+
 export function snoutText(name = "Hocico", yarnId = "A"): string {
   return [
     ...head(name, { yarn: yarnId }),
@@ -249,6 +266,7 @@ export const DEMOS: DemoEntry[] = [
   { key: "fixture-b", label: "Fixture B: esfera (1.384 puntos)", build: () => pattern("Fixture B", [readDemoPart(fixtureBText(), "esfera")], [YARN_A, YARN_B, YARN_C]) },
   { key: "cilindro", label: "Cilindro", build: () => pattern("Cilindro", [readDemoPart(cylinderText(), "cilindro")], [YARN_A, YARN_B]) },
   { key: "hocico", label: "Hocico con los aumentos de un lado (asimetría, R5)", build: () => pattern("Hocico", [readDemoPart(snoutText(), "hocico")], [YARN_A, YARN_B]) },
+  { key: "hocico-medio", label: "Hocico con los aumentos en media vuelta (asimetría marcada, R5)", build: () => pattern("Hocico en media vuelta", [readDemoPart(halfSnoutText(), "hocico")], [YARN_A, YARN_B]) },
   { key: "panel", label: "Panel plano (hileras)", build: () => pattern("Panel", [readDemoPart(panelText(), "panel")], [YARN_D]) },
   { key: "colores", label: "Pieza con cambios de color", build: () => pattern("Colores", [readDemoPart(fixtureAText(30, { stripes: true }), "cuerpo")], [YARN_A, YARN_B, YARN_C]) },
   { key: "ondula", label: "Pieza que ondula (aumentos de más)", build: () => pattern("Ondula", [readDemoPart(ruffleText(), "volado")], [YARN_D]) },

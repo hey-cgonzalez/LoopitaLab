@@ -1,5 +1,5 @@
 import { recommendedLimitUsage, type Part, type PartRef, type ShapeMetrics, type WrittenPattern } from "@loopitalab/pattern-core";
-import { buildScene, type SceneCache, type SceneInstance, type SceneNote, type SurfaceLook } from "@loopitalab/viewer-3d";
+import { buildScene, type SceneCache, type SceneInput, type SceneInstance, type SceneNote, type StuffingState, type SurfaceLook } from "@loopitalab/viewer-3d";
 import { viewerMode, type AmigurumiRenderer, type ViewerMode, type ViewerPolicy } from "@loopitalab/viewer-3d/three";
 import type { PreviewTarget, YarnCandidate } from "@/components/studio/preview-controls.ts";
 import { targetAnchorFrame, type WorldFrame } from "@/lib/amigurumi/anchor.ts";
@@ -102,7 +102,15 @@ export interface ViewerStatus {
   unplaced: PartRef[] | null;
   policy: ViewerPolicy | null;
   flatColors: boolean;
+  /**
+   * Estado del relleno estimado de cada parte (R5, ADR 0015; `SceneResult.stuffing`), para la etiqueta "Relleno
+   * estimado" (si alguna está en `"inflated"`) y el interruptor por parte. Vacío sin escena armada.
+   */
+  stuffing: ReadonlyArray<{ partId: string; state: StuffingState }>;
 }
+
+/** Preferencia de vista del relleno (R5): la de `SceneInput.stuffing`. */
+export type StuffingPreference = NonNullable<SceneInput["stuffing"]>;
 
 export interface ControllerCounters {
   buildScene: number;
@@ -136,13 +144,19 @@ export class ViewerController implements PreviewTarget {
   #preview: { index: number; candidate: YarnCandidate } | null = null;
   /** Lo dibujado por última vez: instancias (malla y matriz) y la muestra con que se armaron, para el ancla. */
   #scene: { pattern: WrittenPattern; instances: readonly SceneInstance[]; metrics: (part: Part) => ShapeMetrics } | null = null;
-  #status: ViewerStatus = { mode: "full", updating: false, stitches: 0, notes: [], parts: [], unplaced: null, policy: null, flatColors: false };
+  /**
+   * Relleno estimado (R5). Por omisión `"off"`, como la API pura: la aplicación pasa la preferencia guardada
+   * (`loopita:vista:relleno`, `"auto"` por omisión según el ADR 0015) con la opción `stuffing` o `setStuffing`.
+   */
+  #stuffing: StuffingPreference = { mode: "off" };
+  #status: ViewerStatus = { mode: "full", updating: false, stitches: 0, notes: [], parts: [], unplaced: null, policy: null, flatColors: false, stuffing: [] };
   readonly counters: ControllerCounters = { buildScene: 0, partsBuilt: 0, partsRecolored: 0, partsKept: 0, looksOnly: 0, deferred: 0, superseded: 0 };
 
-  constructor(opts: { schedule?: Schedule; onStatus?: (s: ViewerStatus) => void; flatColors?: boolean } = {}) {
+  constructor(opts: { schedule?: Schedule; onStatus?: (s: ViewerStatus) => void; flatColors?: boolean; stuffing?: StuffingPreference } = {}) {
     this.#schedule = opts.schedule ?? afterPaint;
     this.#onStatus = opts.onStatus ?? (() => {});
     this.#flat = opts.flatColors === true;
+    if (opts.stuffing) this.#stuffing = normalizeStuffing(opts.stuffing);
     this.#status.flatColors = this.#flat;
   }
 
@@ -183,6 +197,27 @@ export class ViewerController implements PreviewTarget {
     }
     this.#syncPreview();
     if (changed) perf?.viewerApplied("latest");
+  }
+
+  /** Preferencia actual del relleno estimado (R5). */
+  get stuffing(): StuffingPreference {
+    return this.#stuffing;
+  }
+
+  /**
+   * Cambia la preferencia del relleno estimado (R5): global (`mode`) y, en la sesión, las partes vistas sin relleno
+   * (`offParts`). Rearma solo las partes cuyo relleno efectivo cambia (las demás quedan `kept`, por la caché de
+   * `buildScene`); el backend sube solo esas mallas y hornea la sombra de forma diferida. No recompila programas.
+   */
+  setStuffing(pref: StuffingPreference): void {
+    const next = normalizeStuffing(pref);
+    const same = next.mode === this.#stuffing.mode && sameList(next.offParts ?? [], this.#stuffing.offParts ?? []);
+    if (same) return;
+    this.#stuffing = next;
+    // Sin escena armada (o en siluetas, que son sin relleno), la preferencia se usa en la próxima.
+    if (!this.#pattern || !this.#renderer || !this.#scene || this.#pending) return;
+    activeViewerPerf()?.viewerQueued("edit");
+    this.#build(this.#pattern, this.#status.stitches);
   }
 
   previewYarn(index: number, candidate: YarnCandidate | null): void {
@@ -255,7 +290,7 @@ export class ViewerController implements PreviewTarget {
       activeViewerPerf()?.viewerQueued("edit");
       const policy = renderer.setScene({ instances: [], stitchCount: stitches }, looks);
       activeViewerPerf()?.viewerApplied();
-      this.#emit({ mode, stitches, updating: false, notes: [], parts: partSummaries(pattern), unplaced: null, policy });
+      this.#emit({ mode, stitches, updating: false, notes: [], parts: partSummaries(pattern), unplaced: null, policy, stuffing: [] });
       return;
     }
     if (mode === "degraded") {
@@ -289,7 +324,7 @@ export class ViewerController implements PreviewTarget {
     const renderer = this.#renderer;
     if (!renderer) return;
     const metrics = metricsResolver(pattern);
-    const scene = buildScene({ pattern, metrics, ...(this.#cache ? { previous: this.#cache } : {}) });
+    const scene = buildScene({ pattern, metrics, stuffing: this.#stuffing, ...(this.#cache ? { previous: this.#cache } : {}) });
     this.counters.buildScene++;
     for (const u of scene.updates) {
       if (u.kind === "built") this.counters.partsBuilt++;
@@ -311,6 +346,14 @@ export class ViewerController implements PreviewTarget {
       parts: partSummaries(pattern, metrics),
       unplaced: unplacedFromScene(scene.instances),
       policy,
+      stuffing: scene.stuffing,
     });
   }
 }
+
+const normalizeStuffing = (p: StuffingPreference): StuffingPreference => ({
+  mode: p?.mode === "auto" ? "auto" : "off",
+  ...(Array.isArray(p?.offParts) && p.offParts.length > 0 ? { offParts: [...new Set(p.offParts)].sort() } : {}),
+});
+
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
