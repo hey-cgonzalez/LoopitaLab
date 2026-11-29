@@ -13,61 +13,101 @@ ADR 0010, sección 6b; criterio CA4-V8; plan de realismo 3D, fase R4. El 3D y el
 
 ## Constantes
 
-| Constante | T11c | R4 | Razón |
-|---|---|---|---|
-| `ROUGHNESS_BASE` | 0,85 | 0,85 | Es el material neutro ("neutro = base"); moverla cambia todas las lanas, también "Colores planos". |
-| `FIBER_SHEEN_ROUGHNESS` | 0,40 | 0,40 | La seda queda primera en destellos junto al lurex (los dos con brillo alto, como en el 2D), sin verse de plástico. |
-| `FIBER_SHEEN_SPECULAR` | 0,6 | 0,6 | Sin cambio necesario. |
-| `FIBER_HALO_RIM` | 0,35 | 0,35 | La razón del borde contra el algodón del mohair puro es 1,81 en el 3D y 1,78 en el 2D: el halo ya está en su lugar. Bajarlo a 0,3 la dejaría bajo el 2D. |
-| `FIBER_HALO_SOFTEN` | 0,7 | 0,7 | El mohair difumina el punto (contraste 0,96 del algodón; en el 2D, 1,20, porque el 2D dibuja pelos): no conviene suavizar más. |
-| `FIBER_DEFINITION_RELIEF` | 1,0 | 1,0 | Sin cambio necesario. |
-| `FIBER_HALO_FRESNEL_POWER` | 3 | 3 | Idem. |
-| `FIBER_STRAND_SPECULAR`, `FIBER_STRAND_EXPONENT` | — | 0,35; 36 | Nuevas (brillo a lo largo de la hebra, por `brillo`). Llevan la razón de contraste de la seda a 2,84 (2D 2,47) y la de destellos a 2,10 (2D 1,84). |
-| `SPARKLE_*` | — | ver `constants.ts` | Nuevas (destellos, por el metalizado). Con 15 % de lurex el 60 % de las celdas tiene chispa; solo brillan las que reflejan la luz principal. |
-| `ENVIRONMENT_INTENSITY`, `KEY_LIGHT_INTENSITY`, `FILL_LIGHT_INTENSITY` | 0,3; 0,8; 0,3 (R1-14) | 0,4; 1,08; 0,4 | Exposición contra el hex de la lana (RR4-9): × 1,35. Cambia los niveles, no el orden. |
+Primera versión de R4 y la revisión de `experto-tejido` sobre sus capturas (2026-11-28: algodón y acrílico bien; lurex, mohair y seda con ajuste; el borde, de cerca).
 
-Con el aspecto neutro, el píxel sigue siendo el del material base: las constantes de fibra se multiplican por 0, el brillo de la hebra y los destellos por la presencia de fibra (0 exacto), y el atlas de texturas (relieve del borde) es el mismo en los dos materiales.
+| Constante | T11c | R4 (1.ª) | R4 revisada | Razón |
+|---|---|---|---|---|
+| `ROUGHNESS_BASE` | 0,85 | 0,85 | 0,85 | Es el material neutro ("neutro = base"). |
+| `FIBER_SHEEN_ROUGHNESS` | 0,40 | 0,40 | **0,30** | Seda: brillo más suave y largo, sin rayas blancas duras. |
+| `FIBER_SHEEN_SPECULAR` | 0,6 | 0,6 | **0,4** | Ídem. |
+| `FIBER_STRAND_SPECULAR` | — | 0,35 | 0,35 | Sin cambio. |
+| `FIBER_STRAND_EXPONENT` | — | 36 | **20** | Lóbulo más ancho: brillo a lo largo de la hebra, no rayas. |
+| Brillo de la hebra | — | por `brillo` | **por `max(0, brillo − metalizado)`** | El experimento del lurex (abajo): el lóbulo era la causa del "plástico mojado". |
+| `FIBER_HALO_RIM` | 0,35 | 0,35 | **0,25** | El lavado rosa de la pared interior del borde del mohair era excesivo. |
+| `FIBER_HALO_CAVITY_FILL` | — | — | **0,7** | Nueva: la pelusa llena la cavidad de frente (`aoMapIntensity` × (1 − 0,7 × halo)). |
+| `FIBER_HALO_BASE_LIGHTEN` | — | — | **0,015** | Nueva: aclara y desatura el color con el halo, sin depender del ángulo. Ver "Mohair". |
+| `FIBER_HALO_SOFTEN`, `FIBER_DEFINITION_RELIEF`, `FIBER_HALO_FRESNEL_POWER` | 0,7; 1,0; 3 | igual | igual | Sin cambio necesario. |
+| `SPARKLE_DENSITY`, `SPARKLE_INTENSITY`, `SPARKLE_RADIUS` | — | 4; 2,5; 0,16 | **1,5; 1,2; 0,10** | Menos chispas, más chicas. |
+| `SPARKLE_SHARPNESS` | — | 220 | **6** | Con 220 casi no se veía ninguna chispa con los valores nuevos (ver "Lurex"). |
+| `SPARKLE_FADE_NEAR`, `SPARKLE_FADE_FAR` | — | — | **0,2; 0,5** celdas por píxel | Nuevas: la chispa se apaga con la distancia en vez de promediarse como brillo. Además solo cae sobre la hebra (× peso del campo). |
+| `ENVIRONMENT_INTENSITY`, `KEY_LIGHT_INTENSITY`, `FILL_LIGHT_INTENSITY` | 0,3; 0,8; 0,3 (R1-14) | 0,4; 1,08; 0,4 | igual | Exposición contra el hex (RR4-9). |
+
+Con el aspecto neutro, el píxel sigue siendo el del material base (0 píxeles distintos): halo, brillo, definición y metalizado en 0 dejan cada término en 0 o en × 1 exacto.
 
 Todas las cifras son **valor inicial; validar con fotos (referencia-pb-3d §5)**.
 
-## Medidas (lana roja `#BA222C`, R4)
+### Lurex: el experimento
+
+La esfera 85/15 se veía como plástico mojado (antes de R4 era mate, que es lo correcto). Esfera `#BA222C`, SwiftShader, media y p98 de la luminancia de la lana:
+
+| Variante | Algodón | 85/15 algodón y lurex | 100 % lurex |
+|---|---|---|---|
+| R4 (1.ª) | 60,7 / 86,8 | 66,9 / 114,5 | 84,5 / 183,3 |
+| `SPARKLE_INTENSITY = 0` | 60,7 / 86,8 | 66,4 / 112,3 | 84,2 / 182,8 |
+| Sin el bloque (brillo de la hebra y chispas) | 60,7 / 86,8 | 62,2 / 92,9 | 67,6 / 149,2 |
+| **R4 revisada** | 60,7 / 86,8 | **62,0 / 92,3** | 68,3 / 138,8 |
+
+**Las chispas no eran la causa**: sin ellas el 85/15 casi no cambia. La causa era el **brillo a lo largo de la hebra**, que el lurex activaba con su brillo (0,15 en 85/15, 1 en 100 %). El lurex no brilla a lo largo de la hebra sino en puntos, así que el lóbulo usa ahora el brillo sin la parte metalizada. Con eso, los valores pedidos para las chispas, que caen solo sobre la hebra y se apagan con la distancia, el 85/15 queda en 1,02 de la media y 1,06 del p98 del algodón (la prueba `calibración` exige ≤ 1,05 y ≤ 1,10).
+
+De cerca (cilindro, 85/15, DPR 2), chispas contadas como manchas claras sobre la lana en unos 100 puntos visibles: 16 con `SPARKLE_SHARPNESS` 220, 33 con 30, 62 con 12 y **87 con 6** (pequeñas y sobre la hebra). Con densidad 1,5 hay unas 2,7 celdas con chispa por punto, pero se ven las que reflejan la luz principal: **cerca de 1 por punto con brillo claro**, más tenues el resto. Llegar a 2 o 3 claras por punto pide más densidad o intensidad que las indicadas; queda para las fotos.
+
+**Consecuencia aceptada**: el 100 % lurex ya no va sobre el mohair y la alpaca en destellos (p98 1,60 del algodón, contra 2,12 de la seda y 1,84 del mohair; en el 2D, 1,84 como la seda). El 2D dibuja el lurex como brillo general; el 3D, como puntos de luz. Es una diferencia de orden contra el 2D **a propósito** (revisión de `experto-tejido`).
+
+### Mohair: halo de frente
+
+La pelusa tiene que actuar también de frente y en calidad estándar. Dos términos nuevos, los dos por el halo y sin depender del ángulo: la cavidad se llena (`FIBER_HALO_CAVITY_FILL`) y el color se aclara y desatura (`FIBER_HALO_BASE_LIGHTEN`). El borde de Fresnel baja a 0,25.
+
+El aclarado se calibró contra el `toWhite` 0,06 × halo del 2D (`stitch-render`, `fillTone`). El 2D aclara en sRGB y el sombreador en lineal: para el rojo de la calibración, 0,06 en sRGB equivale a ≈ 0,017 en lineal (por luminancia). El valor propuesto (≈ 0,12) correspondía a sRGB. Barrido de la razón de la media del mohair contra el algodón (2D: 1,64): k 0 → 1,54; 0,02 → 1,70; 0,04 → 1,84; 0,06 → 1,96; 0,12 → 2,25. **Se toma 0,015** (→ 1,66), que coincide con el cálculo.
+
+## Medidas (lana roja `#BA222C`, R4 revisada)
 
 Luminancia 0-255 de los píxeles de la lana. Mismo color en todas; solo cambia la composición.
 
 | Lana | 3D media | 3D p98 | 3D borde | 3D contraste | 2D media | 2D p98 | 2D borde | 2D contraste |
 |---|---|---|---|---|---|---|---|---|
-| 100 % algodón | 60,7 | 86,8 | 62,3 | 6,0 | 46,2 | 84,6 | 36,1 | 9,6 |
-| 100 % acrílico | 60,7 | 86,8 | 62,3 | 6,0 | 46,2 | 84,6 | 36,1 | 9,6 |
-| 70/30 lana y mohair | 72,7 | 115,2 | 82,5 | 5,6 | 55,4 | 90,8 | 45,0 | 8,5 |
-| 100 % seda | 83,6 | 182,3 | 86,3 | 17,0 | 59,5 | 155,7 | 46,4 | 23,8 |
-| 85/15 algodón y lurex | 66,9 | 114,5 | 66,1 | 8,7 | 47,5 | 90,2 | 37,2 | 10,7 |
-| 100 % mohair | 90,6 | 156,9 | 112,7 | 5,8 | 75,9 | 112,1 | 64,4 | 11,6 |
-| 100 % alpaca | 84,8 | 153,5 | 94,6 | 8,4 | 61,8 | 111,2 | 50,5 | 12,7 |
-| 100 % lurex | 84,5 | 183,3 | 93,6 | 15,1 | 62,0 | 156,0 | 48,6 | 22,8 |
-| "Colores planos" | 60,8 | 86,5 | 62,0 | 3,7 | 50,7 | 85,2 | 40,5 | 8,6 |
+| 100 % algodón | 60,7 | 86,8 | 62,2 | 6,0 | 46,2 | 84,6 | 36,1 | 9,6 |
+| 100 % acrílico | 60,7 | 86,8 | 62,2 | 6,0 | 46,2 | 84,6 | 36,1 | 9,6 |
+| 70/30 lana y mohair | 76,5 | 116,8 | 80,9 | 5,3 | 55,4 | 90,8 | 45,0 | 8,5 |
+| 100 % seda | 88,6 | 183,8 | 78,6 | 16,5 | 59,5 | 155,7 | 46,4 | 23,8 |
+| 85/15 algodón y lurex | 62,0 | 92,3 | 62,3 | 6,5 | 47,5 | 90,2 | 37,2 | 10,7 |
+| 100 % mohair | 101,0 | 159,7 | 110,5 | 4,8 | 75,9 | 112,1 | 64,4 | 11,6 |
+| 100 % alpaca | 91,2 | 156,1 | 92,1 | 7,8 | 61,8 | 111,2 | 50,5 | 12,7 |
+| 100 % lurex | 68,3 | 138,8 | 67,6 | 9,9 | 62,0 | 156,0 | 48,6 | 22,8 |
+| "Colores planos" | 60,7 | 86,5 | 61,8 | 3,7 | 50,7 | 85,2 | 40,5 | 8,6 |
 
 ### Contra el algodón (razón fibra ÷ algodón, 3D / 2D)
 
 | Lana | Media | Destellos (p98) | Borde (halo) | Contraste (definición) |
 |---|---|---|---|---|
-| 70/30 lana y mohair | 1,20 / 1,20 | 1,33 / 1,07 | 1,32 / 1,24 | 0,93 / 0,88 |
-| 100 % seda | 1,38 / 1,29 | 2,10 / 1,84 | 1,39 / 1,28 | 2,84 / 2,47 |
-| 85/15 algodón y lurex | 1,10 / 1,03 | 1,32 / 1,07 | 1,06 / 1,03 | 1,45 / 1,11 |
-| 100 % mohair | 1,49 / 1,64 | 1,81 / 1,33 | 1,81 / 1,78 | 0,96 / 1,20 |
-| 100 % alpaca | 1,40 / 1,34 | 1,77 / 1,31 | 1,52 / 1,40 | 1,40 / 1,32 |
-| 100 % lurex | 1,39 / 1,34 | 2,11 / 1,84 | 1,50 / 1,35 | 2,52 / 2,37 |
+| 70/30 lana y mohair | 1,26 / 1,20 | 1,35 / 1,07 | 1,30 / 1,24 | 0,89 / 0,88 |
+| 100 % seda | 1,46 / 1,29 | 2,12 / 1,84 | 1,26 / 1,28 | 2,76 / 2,47 |
+| 85/15 algodón y lurex | 1,02 / 1,03 | 1,06 / 1,07 | 1,00 / 1,03 | 1,09 / 1,11 |
+| 100 % mohair | 1,66 / 1,64 | 1,84 / 1,33 | 1,78 / 1,78 | 0,81 / 1,20 |
+| 100 % alpaca | 1,50 / 1,34 | 1,80 / 1,31 | 1,48 / 1,40 | 1,31 / 1,32 |
+| 100 % lurex | 1,13 / 1,34 | 1,60 / 1,84 | 1,09 / 1,35 | 1,66 / 2,37 |
 
 Lectura:
 
-- **Brillo (destellos, p98)**: el orden es el del 2D: seda ≈ lurex (brillo alto) > mohair ≈ alpaca (medio) > lana y mohair ≈ algodón y lurex > algodón = acrílico. En el 3D las diferencias son mayores (el halo aclara el borde y los destellos del lurex suman al p98), pero no cambian el orden.
-- **Halo (borde)**: mohair > alpaca > lana y mohair > algodón, en los dos. Las razones del mohair coinciden (1,81 y 1,78).
-- **Definición (contraste)**: algodón, seda y lurex marcados; el mohair difumina (0,96 del algodón). En el 2D el mohair no baja el contraste porque dibuja pelos; en el 3D los pelos solo están con calidad alta (pelaje por capas, R4) y no entran en esta medición.
-- **Lurex**: el 85/15 brilla en puntos de luz (destellos) y no en todo el punto: la media apenas sube (1,10) y el p98 sí (1,32). En el 2D no hay destellos (1,07).
-- **Colores planos**: igual al algodón sin relieve extra (el contraste baja a 3,7 porque no hay definición ni variación por punto).
+- **Halo**: el orden es el del 2D (mohair > alpaca > 70/30 > algodón) en el borde y en la media. El mohair coincide en las dos: media 1,66 contra 1,64 y borde 1,78 contra 1,78.
+- **Brillo (p98)**: seda > mohair ≈ alpaca > 70/30 > algodón, como en el 2D. El lurex se aparta a propósito (arriba).
+- **Definición**: el mohair difumina el punto (0,81; en el 2D 1,20, porque el 2D dibuja pelos).
+- **85/15 algodón y lurex**: igual al algodón salvo por las chispas de cerca, como en el 2D (1,02 y 1,06 contra 1,03 y 1,07).
 
 ### Aserciones (prueba `calibración`)
 
-Exige, contra el algodón: acrílico igual; más destellos en seda, mohair, lana y mohair, algodón y lurex, y lurex; seda y lurex sobre el mohair y la alpaca; el lurex puro sobre la mezcla 85/15; halo del mohair sobre el de la alpaca y el de la alpaca y la mezcla 70/30 sobre el algodón; el mohair con menos contraste que el algodón. Son órdenes, no niveles: no dependen de la exposición.
+Exige, contra el algodón:
+
+- el acrílico, igual;
+- más destellos (p98) en la seda, el mohair, la 70/30, el 85/15 y el lurex;
+- la seda por encima del mohair y de la alpaca, y el lurex puro por encima del 85/15;
+- en el halo (borde): mohair > alpaca > 70/30 > algodón;
+- media del mohair por encima de la de la alpaca;
+- el mohair, con menos contraste que el algodón;
+- el 85/15 cerca del algodón: media ≤ 1,05 y p98 ≤ 1,10.
+
+### Hallazgo de `experto-tejido`: la mezcla 70/30
+
+La mezcla 70/30 lana y mohair se pondera linealmente (halo 0,3). En una tejedora real, un 30 % de mohair se ve con más halo que eso. **Propuesta**: `halo^0,6` (0,3 → 0,49). **No se aplicó**: tiene que seguir igual que el 2D (CA4-V8) y es el caso F3-35, pendiente de tejedora.
 
 ## Color contra el hex de la lana (tone mapping, RR4-8 y RR4-9)
 
@@ -86,6 +126,7 @@ Color medio de cada parte (`pieceColor`: CIELAB D65, solo píxeles de la parte, 
 | AgX × 1,5 | 10,36 | 6,41 |
 
 - **AgX queda peor con cualquier exposición**: desatura el rojo y el rosado y oscurece el crudo. Se queda ACES (`TONE_MAPPING = "canvas"`).
+- Con la revisión de `experto-tejido` la referencia de la E2E no cambia (las partes de la escena de exposición casi no tienen halo ni brillo; el brazo, con brillo bajo, se mueve 0,36 ΔE00).
 - **La exposición sube × 1,35** (las tres intensidades de luz, no la exposición del lienzo, que no es del visor): el mínimo está entre 1,35 y 1,4; 1,35 deja algo más de margen en las luces altas de la seda y el mohair.
 - Con R4, por parte: crudo 7,4 a 7,8 (antes 10,5 a 11,1; un objeto difuso iluminado no llega al L\* 88 de su hex sin quemar las luces), rosado 5,5 a 5,7 (8,0 a 9,2), azul marino 3,3 (4,2), rojo en algodón 2,3 (7,5), en seda 5,4 (5,6), en mohair 6,2 (5,5; el halo lo aclara y le quita croma), "Colores planos" 2,2 (7,4).
 - La E2E de exposición cambia de referencia (la de R4) y gana una aserción contra el hex (ver la enmienda RR4-9).
@@ -102,7 +143,7 @@ Nada de esta página se comparó con lana real. Con las fotos de `docs/referenci
 - [ ] **Brillo y destellos**: ¿la seda brilla a lo largo de la hebra como en el 3D? ¿El lurex brilla en puntos (cuántos por punto, qué tan seguido al girar)? Ajusta `FIBER_STRAND_*` y `SPARKLE_*`.
 - [ ] **Halo**: ¿el borde difuso del mohair y la alpaca se parece al real? ¿Con calidad alta, el pelaje (largo, densidad, cuánto tapa el punto) se parece? Ajusta `FIBER_HALO_*` y `FUR_*`.
 - [ ] **Definición**: ¿el algodón marca el punto como en la foto y el mohair lo difumina? Ajusta `FIBER_DEFINITION_RELIEF` y `FIBER_HALO_SOFTEN`.
-- [ ] **Borde**: ¿la fila de lazadas acostada del borde (pregunta 5) se parece? Ajusta `RIM_STRAND_*`.
+- [ ] **Borde**: ¿la fila de lazadas acostada del borde (pregunta 5) se parece? De cerca, con las hebras de 0,20 se leía como un cordón liso; con 0,15 y cresta 0,6 se marca una V chica por punto. Ajusta `RIM_STRAND_*`.
 - [ ] Métrica nueva propuesta en el plan (R0): periodo y contraste del relieve contra la foto.
 
 Para las tejedoras ("¿se parece el 3D a la lana real?"), mostrar cada par de capturas (o el visor y `/dev/fibras-2d`):
@@ -125,7 +166,7 @@ Sin cambios desde T11c salvo el nivel `destello` (R4).
 | Acrílico | Sí | bajo / bajo / alta | Algodón y acrílico dan el mismo aspecto; en la realidad el acrílico suele verse algo más brillante. Validar con tejedora. |
 | Poliéster | Sí | bajo / medio / media | Base de hilados tipo felpa o chenilla, pero el catálogo no describe esos hilados. |
 | Mezclas | Sí, por porcentaje | promedio ponderado lineal | La ponderación lineal de porcentajes chicos de mohair o lurex es una hipótesis sin fuente (F3-35). Validar con tejedora. |
-| Lurex | Sí | bajo / alto / media; **destello alto** (R4) | El único con destello. Antes de R4 solo se distinguía por el brillo, igual que la seda. |
+| Lurex | Sí | bajo / alto / media; **destello alto** (R4) | El único con destello. Antes de R4 solo se distinguía por el brillo, igual que la seda. `experto-tejido` validó el eje aparte. "Metalizado" e "hilo metálico" son lurex: no hay alias de fibras en el catálogo, solo la nota en `fibras.json`. Los porcentajes de las mezclas quedan pendientes de validar por tejedora. |
 | Lana, merino, alpaca, mohair, seda, lino, bambú, viscosa, yute, poliamida | Sí | ver `fibras.json` | Poliamida: el propio archivo la marca "pendiente de validación". |
 | Chenille, felpa, hilos de fantasía | No | n/a | Son **construcciones** del hilado, no fibras: no se agregaron sin fuente. |
 | Algodón mercerizado | No como fibra | n/a | Es un acabado del algodón. |
