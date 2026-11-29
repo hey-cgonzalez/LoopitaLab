@@ -50,6 +50,14 @@ export function assertMeshEqual(a: PartMesh, b: PartMesh, msg = ""): void {
   assert.equal(a.indexCount, b.indexCount, `${msg} indexCount`);
   for (const k of ARRAYS) assert.deepEqual(a[k], b[k], `${msg} ${k}`);
   assert.deepEqual(a.bounds, b.bounds, `${msg} bounds`);
+  // R5 (ADR 0015, sección 4): `assertMeshEqual` compara también la forma de los anillos (radios, alturas, centros,
+  // estiramiento y estado del relleno), que leen `surfaceFrame` y `attach: "end"`.
+  assert.deepEqual(a.ringPhase, b.ringPhase, `${msg} ringPhase`);
+  assert.equal(a.shape === null, b.shape === null, `${msg} shape (null)`);
+  if (a.shape && b.shape) {
+    for (const k of ["r", "z", "cx", "cy", "stretch"] as const) assert.deepEqual(a.shape[k], b.shape[k], `${msg} shape.${k}`);
+    assert.equal(a.shape.stuffing, b.shape.stuffing, `${msg} shape.stuffing`);
+  }
 }
 
 /** Triángulos de los puntos (el borde con volumen va después, R2). */
