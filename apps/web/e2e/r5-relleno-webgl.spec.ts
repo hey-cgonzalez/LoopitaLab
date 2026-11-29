@@ -92,7 +92,7 @@ test("R5-E2 y R5-P3: el escenario de referencia sin relleno no cambia al pasar p
   const before = await canvas.screenshot();
   const ms: number[] = [];
   for (let i = 0; i < 6; i++) {
-    ms.push((await call(page, (a, m) => a.setStuffing(m), i % 2 === 0 ? "auto" : "off")).ms);
+    ms.push((await call(page, (a, m: "auto" | "off") => a.setStuffing(m), i % 2 === 0 ? "auto" : "off")).ms);
     await page.waitForTimeout(50);
   }
   const st = await status(page);
