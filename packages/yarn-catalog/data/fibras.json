@@ -1,7 +1,7 @@
 {
   "fuente": "Lista de fibras tomada de los filtros públicos de composición de orquidea.cl, revesderecho.com y modista.cl (3 de noviembre de 2026). Las propiedades son orientaciones generales del oficio y deben ser validadas por experto-tejido.",
   "escala": "baja | media | alta",
-  "destello": "Nivel opcional (bajo | medio | alto; omitido = bajo): cuánto destella la fibra en puntos de luz (hilo metalizado). Solo lo tiene el lurex. Lo agregó la fase R4 del visor 3D (destellos); es una orientación del oficio como las demás propiedades y debe validarla experto-tejido.",
+  "destello": "Nivel opcional (bajo | medio | alto; omitido = bajo): cuánto destella la fibra en puntos de luz (hilo metalizado). Solo lo tiene el lurex. Lo agregó la fase R4 del visor 3D (destellos); es una orientación del oficio como las demás propiedades. experto-tejido validó el eje aparte (2026-11-28). Notas: (1) \"metalizado\" e \"hilo metálico\" corresponden a lurex; el catálogo no tiene alias de fibras (solo de grosores), así que hoy es solo una nota: si se agrega un sistema de alias de fibras, se mapean a lurex. (2) Los porcentajes de las mezclas con lurex (cuánto destella un 5 % o un 15 %) quedan pendientes de validar por tejedora.",
   "fibras": [
     { "id": "lana", "nombre": "Lana", "origen": "animal", "elasticidad": "alta", "calidez": "alta", "definicion": "media", "halo": "bajo", "brillo": "bajo", "afieltra": true,
       "notas": "Buena memoria; en colorwork las hebras se 'agarran' y el dibujo se empareja al lavar.", "usos": ["colorwork", "prendas"], "vistoEn": ["orquidea", "revesderecho", "modista"] },

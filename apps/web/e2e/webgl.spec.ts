@@ -529,10 +529,18 @@ test("calibración: capturas 3D y 2D de las mismas lanas (T11c, CA4-V8)", async 
   const d3 = (f: string) => delta("3d", f);
   expect(d3("acrilico").p98, "acrílico = algodón (mismos niveles)").toBeCloseTo(0, 0);
   for (const f of ["seda", "mohair", "lana-mohair", "algodon-lurex", "lurex"]) expect(d3(f).p98, `${f}: más destellos que el algodón`).toBeGreaterThan(0);
-  // Seda y lurex tienen el mismo brillo (alto) y en el 2D empatan; los dos van sobre el mohair y la alpaca (medio).
-  for (const f of ["seda", "lurex"]) expect(d3(f).p98, `${f}: más destellos que el mohair y la alpaca`).toBeGreaterThan(Math.max(d3("mohair").p98, d3("alpaca").p98));
+  // La seda (brillo alto) va sobre el mohair y la alpaca (medio).
+  expect(d3("seda").p98, "seda: más destellos que el mohair y la alpaca").toBeGreaterThan(Math.max(d3("mohair").p98, d3("alpaca").p98));
   expect(d3("lurex").p98, "100 % lurex brilla más que la mezcla 85/15").toBeGreaterThan(d3("algodon-lurex").p98);
+  // Lurex (revisión de `experto-tejido`, R4): brilla en puntos, no en general. A escala de esfera la mezcla 85/15 queda
+  // casi tan mate como el algodón (las chispas se apagan con la distancia y no se promedian como brillo). Aquí el 3D se
+  // aparta del 2D a propósito: el 2D dibuja el lurex como brillo general (p98 1,07 del algodón en 85/15 y 1,84 en 100 %).
+  const ratio3 = (f: string, k: "mean" | "p98") => metrics[`calib-3d-${f}`]![k] / metrics["calib-3d-algodon"]![k];
+  expect(ratio3("algodon-lurex", "mean"), "85/15 algodón y lurex: media cerca del algodón").toBeLessThanOrEqual(1.05);
+  expect(ratio3("algodon-lurex", "p98"), "85/15 algodón y lurex: destellos (p98) cerca del algodón").toBeLessThanOrEqual(1.1);
   expect(d3("mohair").edge, "halo: mohair > alpaca").toBeGreaterThan(d3("alpaca").edge);
+  expect(d3("alpaca").edge, "halo: alpaca > 70/30").toBeGreaterThan(d3("lana-mohair").edge);
+  expect(d3("mohair").mean, "halo de frente: el mohair aclara el color (media) más que la alpaca").toBeGreaterThan(d3("alpaca").mean);
   expect(d3("alpaca").edge, "halo: alpaca > algodón").toBeGreaterThan(0);
   expect(d3("lana-mohair").edge, "halo: 70/30 > algodón").toBeGreaterThan(0);
   expect(d3("mohair").contrast, "definición: el mohair difumina el punto").toBeLessThan(0);

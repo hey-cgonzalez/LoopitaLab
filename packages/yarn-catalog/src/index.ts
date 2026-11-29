@@ -34,7 +34,9 @@ export interface FiberInfo {
   brillo: "bajo" | "medio" | "alto";
   /**
    * Destello en puntos de luz (hilo metalizado; R4 del visor 3D). Opcional: omitido = "bajo". Hoy solo el lurex lo
-   * tiene ("alto"). Orientación del oficio, por validar con `experto-tejido`.
+   * tiene ("alto"). El eje aparte lo validó `experto-tejido`. "Metalizado" e "hilo metálico" corresponden a lurex (no
+   * hay alias de fibras: si se agregan, se mapean a `lurex`). Los porcentajes de las mezclas, pendientes de validar por
+   * tejedora.
    */
   destello?: "bajo" | "medio" | "alto";
   afieltra: boolean;

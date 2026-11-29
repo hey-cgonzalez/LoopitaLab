@@ -73,6 +73,8 @@ export interface Visor3dDevApi {
    * distancia actual (R4: acercamientos del borde y del pelaje). `false` si ahí no hay pieza.
    */
   focus(ndcX: number, ndcY: number, distance?: number): Promise<boolean>;
+  /** `pick` del renderer en (`ndcX`, `ndcY`): parte y vuelta concreta tocadas (R4: ubicar el borde para los acercamientos). */
+  pickAt(ndcX: number, ndcY: number): { partId: string; roundIndex: number } | null;
   renderCost(k: number): { p50: number; p95: number };
   /** CA4-V8: con aspectos neutros, el material extendido da los mismos píxeles que `MeshStandardMaterial`. */
   neutralVsBase(): { pixels: number; differing: number; maxDelta: number; lit: number };
@@ -251,6 +253,10 @@ export default function VisorDemo({ data }: { data: DemoData }) {
           cam.lookAt(target);
           h.orbit.update();
         }).then(() => undefined),
+      pickAt: (x, y) => {
+        const hit = h.renderer.pick(x, y);
+        return hit ? { partId: hit.partId, roundIndex: hit.roundIndex } : null;
+      },
       focus: async (x, y, distance = 1) => {
         const hit = h.renderer.pick(x, y);
         if (!hit) return false;
