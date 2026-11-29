@@ -108,7 +108,7 @@ test("R5-E2 y R5-P3: el escenario de referencia sin relleno no cambia al pasar p
   expect(problems, problems.join("\n")).toEqual([]);
 });
 
-test("R5-E3: pick sobre la pieza inflada; el muñeco con la cabeza inflada y orejas cosidas dibuja sin errores", async ({ page }) => {
+test("R5-E3: pick sobre la pieza inflada; el muñeco con la cabeza inflada y orejas cosidas, y los hocicos asimétricos, dibujan sin errores", async ({ page }) => {
   const problems = watchConsole(page);
   await open(page, "?relleno=auto");
   await call(page, (a) => a.select("fixture-a"));
@@ -123,9 +123,11 @@ test("R5-E3: pick sobre la pieza inflada; el muñeco con la cabeza inflada y ore
   expect(byPart).toEqual({ cuerpo: "open-end", cabeza: "inflated", oreja: "open-end", brazo: "open-end" });
   await call(page, (a) => a.viewFrom(90));
   await page.getByTestId("visor-3d-lienzo").screenshot();
-  // Hocico con los aumentos de un lado: abierto (sin relleno), con asimetría.
+  // Hocico cerrado con los aumentos de un lado: se infla (y solo así se corre hacia los aumentos).
   await call(page, (a) => a.select("hocico"));
-  expect((await status(page)).stuffing).toEqual([{ partId: "hocico", state: "open-end" }]);
+  expect((await status(page)).stuffing).toEqual([{ partId: "hocico", state: "inflated" }]);
+  await call(page, (a) => a.select("esfera-agrupada"));
+  expect((await status(page)).stuffing).toEqual([{ partId: "esfera", state: "inflated" }]);
   expect(problems, problems.join("\n")).toEqual([]);
 });
 
