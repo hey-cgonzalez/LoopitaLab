@@ -46,13 +46,25 @@ export function stuffingEligibility(part: Part, profile: PartProfile, opts: { li
   if (profile?.kind !== "revolution" || part?.construction === "flat") return "panel";
   if (part?.start?.type !== "magic_ring") return "chain-start";
   // Una parte que pasa los topes de expansión se arma vacía (T20-A1): no hay nada que inflar.
-  const concrete = exceedsExpansionLimits(part) ? [] : concreteRounds(part);
+  return eligibilityOfRounds(exceedsExpansionLimits(part) ? [] : concreteRounds(part), opts?.limit);
+}
+
+/**
+ * La misma regla para quien ya tiene las vueltas concretas (`buildPartMesh`), sin volver a pedirlas al motor. Supone
+ * perfil de revolución e inicio en anillo mágico (lo comprueba quien llama). Uso interno.
+ */
+export function stuffingEligibilityOf(part: Part, profile: PartProfile, concrete: readonly { count: { consumed: number; produced: number } }[], limit?: PartMeshOptions["limit"]): StuffingEligibility {
+  if (profile?.kind !== "revolution" || part?.construction === "flat") return "panel";
+  if (part?.start?.type !== "magic_ring") return "chain-start";
+  return eligibilityOfRounds(concrete, limit);
+}
+
+function eligibilityOfRounds(concrete: readonly { count: { consumed: number; produced: number } }[], limit: PartMeshOptions["limit"] | undefined): StuffingEligibility {
   const R = concrete.length;
   if (R === 0 || !(concrete[0]!.count.produced <= STUFFING_CLOSED_MAX_STITCHES)) return "open-start";
   for (let c = 1; c < R; c++) if (concrete[c]!.count.consumed !== concrete[c - 1]!.count.produced) return "mismatch";
   const last = concrete[R - 1]!.count;
   if (R < 2 || !(last.produced < last.consumed) || !(last.produced <= STUFFING_CLOSED_MAX_STITCHES)) return "open-end";
-  const limit = opts?.limit;
   if (limit) {
     // El mismo corte que `buildPartMesh` (`roundStart[roundsDone] + stitchesDone`): completa si llega al último punto.
     const roundsDone = clampInt(limit.roundsDone, 0, R);

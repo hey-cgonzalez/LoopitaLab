@@ -13,7 +13,7 @@ import { LIMITS, exceedsExpansionLimits, partExpansionWork, partProfile, type Pa
 import { surfaceFrame } from "./frame.ts";
 import { basis, eulerXYZ, finiteOr, identity, multiply, rotationX, rotationY, rotationZ, transformPoint, translation, type Mat4 } from "./mat4.ts";
 import { buildPartMesh, colorizePartMesh, reusedRoundsOf, shapeSignature } from "./mesh.ts";
-import { stuffingEligibility, type StuffingEligibility, type StuffingState } from "./stuffing.ts";
+import type { StuffingEligibility, StuffingState } from "./stuffing.ts";
 import type { PartMesh, SceneCache, SceneInput, SceneInstance, SceneNote, SceneResult, SceneUpdate } from "./types.ts";
 
 /** Separación entre piezas ubicadas de forma automática, en cm. */
@@ -115,12 +115,12 @@ export function buildScene(input: SceneInput): SceneResult {
         updates.push({ partId: part.id, kind: "recolored", from: range.from, to: range.to });
       } else {
         const profile = partProfile(part, metrics);
-        const eligibility = stuffingEligibility(part, profile);
-        const stuffing = effective(part.id, eligibility);
-        // `reuse` se ignora solo si la malla vieja o la nueva está inflada (G12, ADR 0015, sección 4).
+        // Se pide lo que dice la preferencia; la malla aplica la regla (sin volver a pedir las vueltas al motor) y la
+        // devuelve en `shape.stuffing`. `reuse` se ignora si la malla vieja o la nueva está inflada (G12, ADR 0015, sección 4).
         const reuse = old && old.metricsKey === mKey ? { reuse: { mesh: old.mesh, fromRound: Number.MAX_SAFE_INTEGER } } : {};
-        const mesh = buildPartMesh(part, yarnIds, profile, { ...reuse, ...(stuffing === "auto" ? { stuffing } : {}) });
-        entry = { part, metricsKey: mKey, yarnKey, signature, profile, mesh, tooLarge: false, eligibility, stuffing };
+        const mesh = buildPartMesh(part, yarnIds, profile, { ...reuse, ...(requested(part.id) === "auto" ? { stuffing: "auto" as const } : {}) });
+        const eligibility = eligibilityFromState(mesh.shape?.stuffing ?? "panel");
+        entry = { part, metricsKey: mKey, yarnKey, signature, profile, mesh, tooLarge: false, eligibility, stuffing: effective(part.id, eligibility) };
         updates.push({ partId: part.id, kind: "built", reusedRounds: reusedRoundsOf(mesh) });
       }
     }
@@ -234,6 +234,9 @@ export function buildScene(input: SceneInput): SceneResult {
  * y el centro corrido) al origen, para que quede en el ancla. Sin forma (hileras), el alto del perfil, como antes. Sin
  * relleno ni asimetría, `z` del último anillo es `profile.heightCm` (el mismo valor).
  */
+/** La regla, leída del estado que devolvió la malla: `off`, `inflated` y `unstable` son de una pieza elegible. */
+const eligibilityFromState = (s: StuffingState): StuffingEligibility => (s === "off" || s === "inflated" || s === "unstable" ? "eligible" : s);
+
 function endTranslation(e: Entry): Mat4 {
   const shape = e.mesh.shape;
   const J = shape ? shape.z.length - 1 : -1;

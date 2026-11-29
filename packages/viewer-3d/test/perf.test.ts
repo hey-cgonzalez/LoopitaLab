@@ -38,9 +38,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { partProfile, type WrittenPattern } from "@loopitalab/pattern-core";
 import { buildPartMesh, buildScene } from "../src/index.ts";
-import { METRICS, fixtureAPart, referenceScene } from "./support/fixtures.ts";
+import { revolutionGeometry } from "../src/geometry.ts";
+import { inflateRings } from "../src/inflate.ts";
+import { METRICS, fixtureAPart, readPart, referenceScene, roundPieceText } from "./support/fixtures.ts";
 
-export const REFERENCE_MS = { profile: 0.1, mesh: 1.8, scene: 3.5, sceneEdit: 1 } as const;
+export const REFERENCE_MS = { profile: 0.1, mesh: 1.8, scene: 3.5, sceneEdit: 1, inflateA: 0.3, inflate100: 1, sceneAuto: 3.5, sceneEditAuto: 2 } as const;
 const FACTOR = Number(process.env.VIEWER_3D_PERF_FACTOR ?? (process.env.CI ? 6 : 3));
 
 interface Measure {
@@ -116,4 +118,57 @@ test(`CA4-P6: buildScene del escenario de referencia y con una parte editada (1 
   assert.equal(rebuilt, 1, "una edición reconstruye exactamente una malla");
   assert.ok(sceneM.min <= limit("scene"), `buildScene tardó ${fmt(sceneM)}`);
   assert.ok(editM.min <= limit("sceneEdit"), `buildScene con una edición tardó ${fmt(editM)}`);
+});
+
+/*
+ * R5 (ADR 0015, R5-P1 y R5-P2): relleno estimado. `inflateRings` del fixture A (40 anillos) y de una pieza de 100 vueltas
+ * (101 anillos); `buildScene` del escenario de referencia con `stuffing: { mode: "auto" }` (todas sus partes se inflan) y
+ * con una parte inflada editada (sin `reuse`: la malla del cuerpo se rearma entera). Referencias registradas con el doble
+ * de lo medido o con la cifra del ADR si es mayor (ver el README, "Relleno").
+ */
+test(`R5-P1: inflateRings del fixture A y de 100 vueltas no superan ${FACTOR} × la referencia`, (t) => {
+  const limit = (k: keyof typeof REFERENCE_MS): number => REFERENCE_MS[k] * FACTOR;
+  const ga = revolutionGeometry(partProfile(fixtureAPart(), METRICS) as Extract<ReturnType<typeof partProfile>, { kind: "revolution" }>);
+  const big = readPart(roundPieceText("grande", 6, 10, 81), "grande");
+  const gb = revolutionGeometry(partProfile(big, METRICS) as Extract<ReturnType<typeof partProfile>, { kind: "revolution" }>);
+  assert.equal(gb.count, 101);
+  const w = METRICS.stitchWidthCm;
+  const a = measure(() => inflateRings(ga, { stitchWidthCm: w, hinge: new Uint8Array(ga.count) }), limit("inflateA"));
+  const b = measure(() => inflateRings(gb, { stitchWidthCm: w, hinge: new Uint8Array(gb.count) }), limit("inflate100"));
+  assert.ok(inflateRings(gb, { stitchWidthCm: w, hinge: new Uint8Array(gb.count) }), "la pieza de 100 vueltas se infla");
+  t.diagnostic(`inflateRings fixture A (40 anillos) ${fmt(a)} (referencia ${REFERENCE_MS.inflateA}) · 101 anillos ${fmt(b)} (referencia ${REFERENCE_MS.inflate100})`);
+  assert.ok(a.min <= limit("inflateA"), `inflateRings A tardó ${fmt(a)}`);
+  assert.ok(b.min <= limit("inflate100"), `inflateRings 100 tardó ${fmt(b)}`);
+});
+
+test(`R5-P2: buildScene con relleno ("auto") completa y con una parte inflada editada no superan ${FACTOR} × la referencia`, (t) => {
+  const pattern = referenceScene();
+  const metrics = () => METRICS;
+  const stuffing = { mode: "auto" as const };
+  const limit = (k: keyof typeof REFERENCE_MS): number => REFERENCE_MS[k] * FACTOR;
+  const first = buildScene({ pattern, metrics, stuffing });
+  assert.ok(first.stuffing.every((s) => s.state === "inflated"));
+  const sceneM = measure(() => buildScene({ pattern, metrics, stuffing }), limit("sceneAuto"));
+  const edit = (k: number): WrittenPattern => {
+    const body = { ...pattern.parts[0]! };
+    // Misma cantidad de puntos (la pieza sigue cerrada e inflada): la V33 alterna "[pb 6, dism] x6" y "[dism, pb 6] x6"
+    // (cambia la firma de forma, así que se rearma; con relleno, entera).
+    body.rounds = body.rounds.map((r) => (r.number === 33 ? { ...r, items: r.items.map((it) => (it.type === "group" && k % 2 ? { ...it, items: [...it.items].reverse() } : it)) } : r));
+    return { ...pattern, parts: [body, ...pattern.parts.slice(1)] };
+  };
+  let cache = first.cache;
+  let k = 0;
+  let rebuilt = 0;
+  let state = "";
+  const editM = measure(() => {
+    const s = buildScene({ pattern: edit(k++), metrics, previous: cache, stuffing });
+    cache = s.cache;
+    rebuilt = s.updates.filter((u) => u.kind === "built").length;
+    state = s.stuffing[0]!.state;
+  }, limit("sceneEditAuto"));
+  t.diagnostic(`buildScene "auto" completa ${fmt(sceneM)} (referencia ${REFERENCE_MS.sceneAuto}) · con una parte inflada editada ${fmt(editM)} (referencia ${REFERENCE_MS.sceneEditAuto})`);
+  assert.equal(rebuilt, 1);
+  assert.equal(state, "inflated");
+  assert.ok(sceneM.min <= limit("sceneAuto"), `buildScene "auto" tardó ${fmt(sceneM)}`);
+  assert.ok(editM.min <= limit("sceneEditAuto"), `buildScene "auto" con una edición tardó ${fmt(editM)}`);
 });
