@@ -36,9 +36,9 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { partProfile, type Part, type WrittenPattern } from "@loopitalab/pattern-core";
+import { partProfile, type WrittenPattern } from "@loopitalab/pattern-core";
 import { buildPartMesh, buildScene } from "../src/index.ts";
-import { METRICS, fixtureAPart, readPart, roundPieceText, withYarns } from "./support/fixtures.ts";
+import { METRICS, fixtureAPart, referenceScene } from "./support/fixtures.ts";
 
 export const REFERENCE_MS = { profile: 0.1, mesh: 1.8, scene: 3.5, sceneEdit: 1 } as const;
 const FACTOR = Number(process.env.VIEWER_3D_PERF_FACTOR ?? (process.env.CI ? 6 : 3));
@@ -78,28 +78,6 @@ function measure(fn: () => void, limit: number, warmup = 8): Measure {
 }
 
 const fmt = (m: Measure): string => `mín ${m.min.toFixed(3)} ms (mediana ${m.median.toFixed(3)}, ${m.samples} muestras)`;
-
-/** Escenario de referencia (ADR 0010, sección 6): cuerpo + 9 partes de 10 a 25 vueltas, 3 lanas, cambios de color en 5 vueltas. */
-function referenceScene(): WrittenPattern {
-  const body = fixtureAPart();
-  for (const n of [5, 12, 20, 28, 34]) {
-    const i = body.rounds.findIndex((r) => r.number <= n && (r.through ?? r.number) >= n);
-    body.rounds[i] = { ...body.rounds[i]!, items: [{ type: "color", yarn: n % 2 ? "B" : "C" }, ...body.rounds[i]!.items] };
-  }
-  const piece = (id: string, b: number, m: number, p: number, copies = 1): Part => ({ ...readPart(roundPieceText(id, b, m, p), id), ...(copies > 1 ? { copies } : {}) });
-  return withYarns([
-    body,
-    piece("cabeza", 6, 8, 9),
-    piece("hocico", 6, 3, 4),
-    piece("oreja", 6, 3, 5, 2),
-    piece("brazo", 5, 2, 14, 2),
-    piece("pierna", 6, 2, 12, 2),
-    piece("cola", 4, 2, 8),
-    piece("ojo", 6, 2, 0, 2),
-    piece("nariz", 5, 2, 1),
-    piece("panza", 6, 4, 4),
-  ]);
-}
 
 test(`CA4-P6: partProfile y buildPartMesh del fixture A (1.800 puntos) no superan ${FACTOR} × la referencia`, (t) => {
   const part = fixtureAPart();

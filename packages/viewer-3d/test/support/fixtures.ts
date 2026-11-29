@@ -116,3 +116,25 @@ export { writtenOf as patternOf };
 export function withYarns(parts: Part[], extra: Partial<WrittenPattern> = {}): WrittenPattern {
   return writtenOf(parts, { yarns: [structuredClone(yarnA), structuredClone(yarnB), structuredClone(yarnC)], ...extra });
 }
+
+/** Escenario de referencia (ADR 0010, sección 6): cuerpo + 9 partes de 10 a 25 vueltas, 3 lanas, cambios de color en 5 vueltas. */
+export function referenceScene(): WrittenPattern {
+  const body = fixtureAPart();
+  for (const n of [5, 12, 20, 28, 34]) {
+    const i = body.rounds.findIndex((r) => r.number <= n && (r.through ?? r.number) >= n);
+    body.rounds[i] = { ...body.rounds[i]!, items: [{ type: "color", yarn: n % 2 ? "B" : "C" }, ...body.rounds[i]!.items] };
+  }
+  const piece = (id: string, b: number, m: number, p: number, copies = 1): Part => ({ ...readPart(roundPieceText(id, b, m, p), id), ...(copies > 1 ? { copies } : {}) });
+  return withYarns([
+    body,
+    piece("cabeza", 6, 8, 9),
+    piece("hocico", 6, 3, 4),
+    piece("oreja", 6, 3, 5, 2),
+    piece("brazo", 5, 2, 14, 2),
+    piece("pierna", 6, 2, 12, 2),
+    piece("cola", 4, 2, 8),
+    piece("ojo", 6, 2, 0, 2),
+    piece("nariz", 5, 2, 1),
+    piece("panza", 6, 4, 4),
+  ]);
+}
