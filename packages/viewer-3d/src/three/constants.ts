@@ -47,12 +47,27 @@ export const MAX_YARNS: number = LIMITS.maxYarns;
 
 /** Rugosidad del material base (aspecto neutro). */
 export const ROUGHNESS_BASE = 0.85;
-/** Cuánto baja la rugosidad con `sheen = 1`: `roughness = ROUGHNESS_BASE − FIBER_SHEEN_ROUGHNESS × sheen`. */
-export const FIBER_SHEEN_ROUGHNESS = 0.4;
-/** Cuánto se aclara la luz especular directa con `sheen = 1` (factor `1 + FIBER_SHEEN_SPECULAR × sheen`). */
-export const FIBER_SHEEN_SPECULAR = 0.6;
-/** Intensidad del borde difuso (Fresnel) con `halo = 1`: `color += FIBER_HALO_RIM × halo × fresnel × (blanco − color)`. */
-export const FIBER_HALO_RIM = 0.35;
+/** Cuánto baja la rugosidad con `sheen = 1`: `roughness = ROUGHNESS_BASE − FIBER_SHEEN_ROUGHNESS × sheen`. R4: 0,4 → 0,3 (`experto-tejido`: brillo de la seda más suave). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FIBER_SHEEN_ROUGHNESS = 0.3;
+/** Cuánto se aclara la luz especular directa con `sheen = 1` (factor `1 + FIBER_SHEEN_SPECULAR × sheen`). R4: 0,6 → 0,4 (`experto-tejido`). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FIBER_SHEEN_SPECULAR = 0.4;
+/** Intensidad del borde difuso (Fresnel) con `halo = 1`: `color += FIBER_HALO_RIM × halo × fresnel × (blanco − color)`. R4: 0,35 → 0,25 (`experto-tejido`: el lavado rosa de la pared interior del borde del mohair era excesivo). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FIBER_HALO_RIM = 0.25;
+/**
+ * Halo de frente (R4, `experto-tejido`): la pelusa llena el fondo entre hebras, así que la cavidad (oclusión de la luz
+ * indirecta) baja con el halo: `aoMapIntensity` efectivo = `CAVITY_OCCLUSION_INTENSITY` × (1 − `FIBER_HALO_CAVITY_FILL`
+ * × halo), aplicado en el fragmento del material extendido (con halo 0 es el del base). Valor inicial; validar con
+ * fotos (referencia-pb-3d §5).
+ */
+export const FIBER_HALO_CAVITY_FILL = 0.7;
+/**
+ * Halo de frente: aclara y desatura el color base sin depender del ángulo, `color += k × halo × (blanco − color)`, el
+ * equivalente del `toWhite` 0,06 × halo del 2D (`stitch-render`, `fillTone`). El 2D aclara en sRGB y el sombreador en
+ * lineal: para el rojo de la calibración, 0,06 en sRGB son ≈ 0,017 en lineal (por luminancia). Barrido de la razón de la
+ * media del mohair contra el algodón (2D: 1,64): k 0 → 1,54; 0,02 → 1,70; 0,04 → 1,84; 0,12 → 2,25. Se toma 0,015
+ * (`docs/calibracion-fibra-3d.md`). Valor inicial; validar con fotos (referencia-pb-3d §5).
+ */
+export const FIBER_HALO_BASE_LIGHTEN = 0.015;
 /** Cuánto suaviza el relieve el halo: `normalScale × (1 − FIBER_HALO_SOFTEN × halo)`. */
 export const FIBER_HALO_SOFTEN = 0.7;
 /** Cuánto marca el relieve la definición: `normalScale × (1 + FIBER_DEFINITION_RELIEF × definition)`. */
@@ -208,13 +223,13 @@ export const PARALLAX_DEPTH_SCALE = 0.6;
  * Relieve propio del borde (deuda de R2): las dos hebras del borde (la "V acostada", referencia §1.1 y §4), H de su
  * cresta. Igual que las patas de la V del punto. Valor inicial; validar con fotos (referencia-pb-3d §5, pregunta 5).
  */
-export const RIM_STRAND_H = 0.75;
+export const RIM_STRAND_H = 0.6;
 /** Borde: centro de la hebra delantera alrededor del tubo (s, 0 abajo y ½ en el lomo) en el extremo abierto de la V (u = 1); la trasera es su espejo (1 − s). Valor inicial; validar con fotos (referencia-pb-3d §5, pregunta 5). */
 export const RIM_STRAND_CENTER_S = 0.27;
 /** Borde: cuánto se acercan las dos hebras al lomo hacia u = 0 (el vértice de la V acostada; el lado tampoco tiene fuente). Valor inicial; validar con fotos (referencia-pb-3d §5, pregunta 5). */
 export const RIM_STRAND_CONVERGE_S = 0.1;
 /** Borde: semiancho de cada hebra alrededor del tubo, en fracción del perímetro (cada una cubre casi la mitad del tubo). Valor inicial; validar con fotos (referencia-pb-3d §5, preguntas 4 y 5). */
-export const RIM_STRAND_HALF_S = 0.2;
+export const RIM_STRAND_HALF_S = 0.15;
 
 /**
  * Interruptor de compilación del brillo a lo largo de la hebra y de los destellos (solo `"relief"`). Con GPU real no
@@ -226,12 +241,13 @@ export const FIBER_HIGHLIGHTS_ENABLED = true;
 
 /**
  * Brillo a lo largo de la hebra: intensidad del especular anisotrópico (Kajiya y Kay) alineado con el eje local de la
- * hebra, por `brillo` de la fibra. Se suma a la luz especular directa de la principal y el relleno. Valor inicial;
+ * hebra, por el brillo **sin la parte metalizada** de la fibra (max(0, brillo − metalizado)): el lurex brilla en puntos
+ * (destellos), no a lo largo de la hebra (con el brillo entero, la esfera 85/15 se veía como plástico mojado). Se suma a la luz especular directa de la principal y el relleno. Valor inicial;
  * validar con fotos (referencia-pb-3d §5).
  */
 export const FIBER_STRAND_SPECULAR = 0.35;
-/** Exponente del lóbulo anisotrópico (más alto = franja de brillo más fina a lo largo de la hebra). Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const FIBER_STRAND_EXPONENT = 36;
+/** Exponente del lóbulo anisotrópico (más alto = franja de brillo más fina). 20 (antes 36) da un brillo suave y largo a lo largo de la hebra en vez de rayas blancas duras (`experto-tejido`). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FIBER_STRAND_EXPONENT = 20;
 
 /**
  * Destellos de lurex o hilo metalizado: celdas por punto a lo ancho y a lo alto. Cada celda puede tener una chispa,
@@ -240,16 +256,30 @@ export const FIBER_STRAND_EXPONENT = 36;
 export const SPARKLE_CELLS_U = 4;
 /** Destellos: celdas por punto a lo alto. Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const SPARKLE_CELLS_V = 3;
-/** Destellos: fracción de celdas con chispa = min(1, `metallic` × `SPARKLE_DENSITY`); con 15 % de lurex, 60 %. Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const SPARKLE_DENSITY = 4;
-/** Destellos: radio de la chispa en fracción de la celda. Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const SPARKLE_RADIUS = 0.16;
+/** Destellos: fracción de celdas con chispa = min(1, `metallic` × `SPARKLE_DENSITY`); con 15 % de lurex, 22,5 % (unas 2 a 3 por punto de 12 celdas). Revisado por `experto-tejido` (antes 4). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_DENSITY = 1.5;
+/** Destellos: radio de la chispa en fracción de la celda. Revisado por `experto-tejido` (antes 0,16). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_RADIUS = 0.1;
 /** Destellos: inclinación máxima de la faceta de cada chispa respecto de la normal (por eso brillan a distintos ángulos). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const SPARKLE_TILT = 0.55;
-/** Destellos: exponente del brillo de la faceta (más alto = chispa más breve al girar). Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const SPARKLE_SHARPNESS = 220;
-/** Destellos: intensidad de la chispa (sobre la luz de la principal y el relleno). Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const SPARKLE_INTENSITY = 2.5;
+/**
+ * Destellos: exponente del brillo de la faceta (más alto = chispa más breve al girar). Con 220 (el primer valor) casi
+ * ninguna chispa se veía: con 85/15 y un acercamiento al cilindro, 16 en unos 100 puntos; con 30, 33; con 12, 62; con 6,
+ * 87 (de cerca, sobre la hebra), y la esfera sigue casi tan mate como el algodón. Valor inicial; validar con fotos
+ * (referencia-pb-3d §5).
+ */
+export const SPARKLE_SHARPNESS = 6;
+/** Destellos: intensidad de la chispa (con la luz principal). Revisado por `experto-tejido` (antes 2,5). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_INTENSITY = 1.2;
+/**
+ * Destellos: se apagan con la distancia. La chispa se escala por 1 − smoothstep(NEAR, FAR, celdas por píxel) (`fwidth`
+ * de la celda): de cerca se ve entera; cuando una celda mide menos de unos 2 px desaparece, en vez de promediarse como un
+ * brillo general (la esfera entera del lurex se veía como plástico mojado). Valor inicial; validar con fotos
+ * (referencia-pb-3d §5).
+ */
+export const SPARKLE_FADE_NEAR = 0.2;
+/** Destellos: celdas por píxel a las que la chispa ya no se ve (ver `SPARKLE_FADE_NEAR`). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_FADE_FAR = 0.5;
 
 /**
  * Calidad de render por omisión. `"high"` agrega el pelaje por capas (halo ≥ `FUR_MIN_HALO`); hasta R7 (selector de
@@ -262,12 +292,12 @@ export const FUR_MIN_HALO = 0.5;
 export const FUR_SHELLS_MIN = 3;
 /** Pelaje: capas con halo 1 (el tope: cada capa es un dibujo más de la pieza). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const FUR_SHELLS_MAX = 6;
-/** Pelaje: largo del pelo en anchos de punto (la capa de afuera). Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const FUR_LENGTH_STITCHES = 0.26;
-/** Pelaje: celdas de pelo por punto a lo ancho (a lo alto, las mismas por h/w). Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const FUR_STRANDS_PER_STITCH = 10;
-/** Pelaje: radio del pelo en la capa de adentro, en fracción de la celda (se afina hacia afuera). Valor inicial; validar con fotos (referencia-pb-3d §5). */
-export const FUR_STRAND_RADIUS = 0.26;
+/** Pelaje: largo del pelo en anchos de punto (la capa de afuera). Revisado por `experto-tejido` (antes 0,26): pelos más largos. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_LENGTH_STITCHES = 0.35;
+/** Pelaje: celdas de pelo por punto a lo ancho (a lo alto, las mismas por h/w). Revisado por `experto-tejido` (antes 10). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_STRANDS_PER_STITCH = 16;
+/** Pelaje: radio del pelo en la capa de adentro, en fracción de la celda (se afina hacia afuera). Revisado por `experto-tejido` (antes 0,26): pelos más finos. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_STRAND_RADIUS = 0.18;
 /** Pelaje: cuánto se aclaran las puntas (el halo del mohair se ve más claro que la hebra). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const FUR_TIP_LIGHTEN = 0.3;
 

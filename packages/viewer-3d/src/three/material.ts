@@ -25,7 +25,11 @@ import * as THREE from "three";
 import type { Lod, SurfaceLook } from "../types.ts";
 import {
   CAVITY_OCCLUSION_INTENSITY,
+  FIBER_HALO_BASE_LIGHTEN,
+  FIBER_HALO_CAVITY_FILL,
   FIBER_HIGHLIGHTS_ENABLED,
+  SPARKLE_FADE_FAR,
+  SPARKLE_FADE_NEAR,
   FIBER_STRAND_EXPONENT,
   FIBER_STRAND_SPECULAR,
   FUR_LENGTH_STITCHES,
@@ -176,6 +180,10 @@ const FIBER_DEFINES = `
 #define SPARKLE_INTENSITY ${f(SPARKLE_INTENSITY)}
 #define SPARKLE_CELL_ASPECT ${f((PB_ASPECT_H_OVER_W * SPARKLE_CELLS_U) / SPARKLE_CELLS_V)}
 #define PHYSICAL_SHEEN_HALO ${f(PHYSICAL_SHEEN_HALO)}
+#define SPARKLE_FADE_NEAR ${f(SPARKLE_FADE_NEAR)}
+#define SPARKLE_FADE_FAR ${f(SPARKLE_FADE_FAR)}
+#define FIBER_HALO_CAVITY_FILL ${f(FIBER_HALO_CAVITY_FILL)}
+#define FIBER_HALO_BASE_LIGHTEN ${f(FIBER_HALO_BASE_LIGHTEN)}
 `;
 
 /**
@@ -242,8 +250,11 @@ const STRAND_CHUNK = `#if defined( USE_AOMAP ) && defined( USE_NORMALMAP_TANGENT
   vec2 fiberGy = dFdy(vAoMapUv);
   vec2 fiberCell = vec2(fract(vStitchU) * float(SPARKLE_CELLS_U), fract(vStitchV) * float(SPARKLE_CELLS_V));
   float fiberAa = max(fwidth(fiberCell.x), 1e-4);
-  float fiberStrandK = FIBER_STRAND_SPECULAR * vYarnLook.y * vFiberPresence;
-  float fiberSparkleD = min(1.0, vYarnLook.w * SPARKLE_DENSITY) * vFiberPresence;
+  // Las chispas se apagan con la distancia: cuando una celda mide menos de unos 2 px no se promedian como brillo.
+  float fiberNear = 1.0 - smoothstep(SPARKLE_FADE_NEAR, SPARKLE_FADE_FAR, fiberAa);
+  // El brillo de la hebra usa el brillo sin la parte metalizada: el lurex brilla en puntos (destellos).
+  float fiberStrandK = FIBER_STRAND_SPECULAR * max(0.0, vYarnLook.y - vYarnLook.w) * vFiberPresence;
+  float fiberSparkleD = min(1.0, vYarnLook.w * SPARKLE_DENSITY) * vFiberPresence * step(0.0001, fiberNear);
   if (fiberStrandK > 0.0 || fiberSparkleD > 0.0) {
     // Solo la luz principal (la primera direccional): el relleno llega de atrás y su brillo de hebra casi no se ve.
     vec3 fiberL = directionalLights[0].direction;
@@ -251,10 +262,11 @@ const STRAND_CHUNK = `#if defined( USE_AOMAP ) && defined( USE_NORMALMAP_TANGENT
     vec3 fiberTt = normalize(tbn[0]);
     vec3 fiberBt = normalize(tbn[1]);
     vec3 fiberAdd = vec3(0.0);
+    // Dirección de la hebra y su peso (canales B y A del campo, ángulo doble por peso): lo usan las dos ramas.
+    vec2 fiberDd = textureGrad(aoMap, vAoMapUv + fiberUvOffset, fiberGx, fiberGy).ba * 2.0 - 1.0;
+    float fiberW = min(1.0, length(fiberDd));
     if (fiberStrandK > 0.0) {
       // Ángulo doble (cos 2θ, sin 2θ) · peso → eje (cos θ, sin θ) por el medio ángulo, sin atan ni cos/sin.
-      vec2 fiberDd = textureGrad(aoMap, vAoMapUv + fiberUvOffset, fiberGx, fiberGy).ba * 2.0 - 1.0;
-      float fiberW = min(1.0, length(fiberDd));
       float fiberC2 = fiberDd.x / max(fiberW, 1e-4);
       vec2 fiberCs = vec2(sqrt(max(0.0, 0.5 + 0.5 * fiberC2)), (fiberDd.y < 0.0 ? -1.0 : 1.0) * sqrt(max(0.0, 0.5 - 0.5 * fiberC2)));
       vec3 fiberAxis = fiberTt * fiberCs.x + fiberBt * fiberCs.y;
@@ -267,7 +279,8 @@ const STRAND_CHUNK = `#if defined( USE_AOMAP ) && defined( USE_NORMALMAP_TANGENT
       float fiberAct;
       vec4 fiberSp = fiberSparkle(uint(floor((vSeed + 1.0) * 127.5 + 0.5)), fiberIc.x, fiberIc.y, fiberSparkleD, fiberAct);
       vec2 fiberDc = vec2(fiberCell.x - float(fiberIc.x) - fiberSp.x, (fiberCell.y - float(fiberIc.y) - fiberSp.y) * SPARKLE_CELL_ASPECT);
-      float fiberFall = fiberAct * (1.0 - smoothstep(SPARKLE_RADIUS - fiberAa, SPARKLE_RADIUS + fiberAa, length(fiberDc)));
+      // Solo sobre la hebra (no en el fondo entre hebras) y solo de cerca.
+      float fiberFall = fiberAct * fiberW * fiberNear * (1.0 - smoothstep(SPARKLE_RADIUS - fiberAa, SPARKLE_RADIUS + fiberAa, length(fiberDc)));
       vec3 fiberNf = normalize(normal + fiberTt * fiberSp.z + fiberBt * fiberSp.w);
       fiberAdd += fiberFall * pow(saturate(dot(fiberNf, fiberH)), SPARKLE_SHARPNESS) * SPARKLE_INTENSITY * saturate(dot(fiberNf, fiberL));
     }
@@ -322,7 +335,10 @@ vFiberPresence = smoothstep(0.0, ${f(FIBER_PRESENCE_RAMP)}, max(max(vYarnLook.x,
   const normalMaps = THREE.ShaderChunk.normal_fragment_maps
     .replace("mapN.xy *= normalScale;", "mapN.xy *= normalScale * fiberRelief;")
     .replaceAll("vNormalMapUv", "(vNormalMapUv + fiberUvOffset)");
-  const aoMap = THREE.ShaderChunk.aomap_fragment.replaceAll("vAoMapUv", "(vAoMapUv + fiberUvOffset)");
+  // La pelusa llena la cavidad: la intensidad baja con el halo (con halo 0 multiplica por 1 exacto: "neutro = base").
+  const aoMap = THREE.ShaderChunk.aomap_fragment
+    .replaceAll("vAoMapUv", "(vAoMapUv + fiberUvOffset)")
+    .replace("* aoMapIntensity + 1.0", "* (aoMapIntensity * (1.0 - FIBER_HALO_CAVITY_FILL * vYarnLook.x)) + 1.0");
   // En "smooth" no hay mapa de normales: la definición y el suavizado del halo no tienen dónde actuar (sección 6b).
   const loopEdge =
     lod === "relief"
@@ -355,6 +371,8 @@ varying float vStitchU;`,
       `#include <color_fragment>
 diffuseColor.rgb *= vYarnColor;
 diffuseColor.rgb *= 1.0 + STITCH_SEED_TONE * vSeed * vFiberPresence;
+// Halo de frente: la pelusa aclara y desatura el color sin depender del ángulo (con halo 0 suma 0).
+diffuseColor.rgb += FIBER_HALO_BASE_LIGHTEN * vYarnLook.x * (vec3(1.0) - diffuseColor.rgb);
 ${loopEdge}`,
     )
     .replace(

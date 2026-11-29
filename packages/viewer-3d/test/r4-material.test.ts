@@ -34,6 +34,7 @@ import {
   RENDER_QUALITY,
   RIM_PERIMETER_WIDTHS,
   RIM_STRAND_CENTER_S,
+  RIM_STRAND_H,
   SHEEN_PROGRAM_CACHE_KEYS,
   SPARKLE_CELLS_U,
   SPARKLE_CELLS_V,
@@ -139,8 +140,9 @@ describe("R4: relieve propio del borde (deuda de R2)", () => {
     );
     const at = (u: number, s: number) => rimSampleAt(u, s, { plies: 0 }).h;
     assert.equal(at(0.5, 0), PB_FLOOR_H, "pliegue con la tela");
-    assert.ok(at(0.5, RIM_STRAND_CENTER_S + 0.05) > 0.7, "hebra delantera");
-    assert.ok(at(0.5, 1 - RIM_STRAND_CENTER_S - 0.05) > 0.7, "hebra trasera");
+    const crest = PB_FLOOR_H + 0.8 * (RIM_STRAND_H - PB_FLOOR_H);
+    assert.ok(at(0.5, RIM_STRAND_CENTER_S + 0.05) > crest, "hebra delantera");
+    assert.ok(at(0.5, 1 - RIM_STRAND_CENTER_S - 0.05) > crest, "hebra trasera");
     // V acostada: hacia u = 0 las dos hebras se juntan sobre el lomo (s = ½) y el surco entre ellas es más bajo hacia u = 1.
     assert.ok(at(0.15, 0.5) > at(0.85, 0.5) + 0.05, `${at(0.15, 0.5)} ${at(0.85, 0.5)}`);
     // Las hebras del borde van a lo largo del punto (casi horizontales).
@@ -462,9 +464,18 @@ describe("R4: renderer (calidad, pelaje y A/B físico)", () => {
       assert.match(shader.vertexShader, /uniform vec4 uYarnLook\[32\];/);
       assert.match(shader.vertexShader, /max\(max\(vYarnLook\.x, vYarnLook\.y\), max\(vYarnLook\.z, vYarnLook\.w\)\)/);
       const f = shader.fragmentShader;
-      assert.equal(f.includes("FIBER_STRAND_SPECULAR * vYarnLook.y * vFiberPresence"), lod === "relief");
+      // El brillo de la hebra usa el brillo sin la parte metalizada (el lurex brilla en puntos, revisión de experto-tejido).
+      assert.equal(f.includes("FIBER_STRAND_SPECULAR * max(0.0, vYarnLook.y - vYarnLook.w) * vFiberPresence"), lod === "relief");
       assert.equal(f.includes("min(1.0, vYarnLook.w * SPARKLE_DENSITY) * vFiberPresence"), lod === "relief");
+      // Las chispas, solo sobre la hebra (peso del campo) y solo de cerca (se apagan con fwidth de la celda).
+      assert.equal(f.includes("fiberAct * fiberW * fiberNear"), lod === "relief");
+      assert.equal(f.includes("smoothstep(SPARKLE_FADE_NEAR, SPARKLE_FADE_FAR, fiberAa)"), lod === "relief");
       assert.match(f, /fiberFresnel/);
+      // Halo de frente: aclarado del color y cavidad llena por la pelusa, los dos por el halo (con halo 0 no cambian nada).
+      assert.ok(f.includes("diffuseColor.rgb += FIBER_HALO_BASE_LIGHTEN * vYarnLook.x * (vec3(1.0) - diffuseColor.rgb);"));
+      const resolved = f.replace(/#include <(\w+)>/g, (_, n: string) => (THREE.ShaderChunk as Record<string, string>)[n] ?? "");
+      // (en "smooth" el texto está pero no se compila: sin `aoMap` no hay USE_AOMAP)
+      assert.ok(resolved.includes("(aoMapIntensity * (1.0 - FIBER_HALO_CAVITY_FILL * vYarnLook.x))"), "cavidad por el halo");
     }
   });
 });
