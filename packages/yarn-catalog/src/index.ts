@@ -32,6 +32,11 @@ export interface FiberInfo {
   definicion: "baja" | "media" | "alta";
   halo: "bajo" | "medio" | "alto";
   brillo: "bajo" | "medio" | "alto";
+  /**
+   * Destello en puntos de luz (hilo metalizado; R4 del visor 3D). Opcional: omitido = "bajo". Hoy solo el lurex lo
+   * tiene ("alto"). Orientación del oficio, por validar con `experto-tejido`.
+   */
+  destello?: "bajo" | "medio" | "alto";
   afieltra: boolean;
   notas: string;
   usos: string[];

@@ -124,3 +124,19 @@ test("propiedad: más mohair en una mezcla con lana nunca baja el halo (monóton
     prev = h;
   }
 });
+
+test("R4 (destellos del 3D): el metalizado sale del nivel `destello` ponderado por porcentaje; sin metalizado el aspecto no cambia", () => {
+  // 100 % lurex: destello alto = 1. 85/15 algodón y lurex: 0,15 (ponderación lineal, validar con tejedora como F3-35).
+  assert.equal(one("lurex").metallic, 1);
+  const mix = yarnLook(yarn([{ fiber: "algodon", percent: 85 }, { fiber: "lurex", percent: 15 }]), FIBERS, fx);
+  close(mix.metallic ?? 0, 0.15, "85/15");
+  // Las fibras sin destello no llevan el campo (el aspecto y su clave son los de antes de R4).
+  for (const f of FIBERS) if (f.destello === undefined || f.destello === "bajo") assert.equal("metallic" in one(f.id), false, f.id);
+  // Colores planos: neutro, sin metalizado.
+  assert.deepEqual(yarnLook(yarn([{ fiber: "lurex", percent: 100 }]), FIBERS, {}), neutralLook("#BA222C"));
+  // La clave cambia con el metalizado y no cambia para las lanas sin él.
+  const sinLurex = yarnLook(yarn([{ fiber: "algodon", percent: 100 }]), FIBERS, fx);
+  assert.equal(lookKey(sinLurex), "#BA222C|0.00|0.00|1.00");
+  assert.match(lookKey(mix), /\|m0\.15$/);
+  assert.notEqual(lookKey(mix), lookKey({ ...mix, metallic: 0.3 }));
+});

@@ -132,3 +132,13 @@ describe("color", () => {
     }
   });
 });
+
+describe("destello (R4 del visor 3D)", () => {
+  it("es opcional, con los niveles de la escala, y hoy solo lo tiene el lurex (alto)", () => {
+    for (const f of FIBERS) {
+      if (f.destello === undefined) continue;
+      assert.ok(["bajo", "medio", "alto"].includes(f.destello), f.id);
+    }
+    assert.deepEqual(FIBERS.filter((f) => f.destello !== undefined && f.destello !== "bajo").map((f) => [f.id, f.destello]), [["lurex", "alto"]]);
+  });
+});
