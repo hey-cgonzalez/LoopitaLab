@@ -22,7 +22,7 @@
  */
 import { STITCHES, concreteRounds, exceedsExpansionLimits, expandRound, type ConcreteRound, type ExpandedStitch, type Item, type Part, type PartProfile, type Round } from "@loopitalab/pattern-core";
 import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, ringPoint, ringTurn, stitchWidthOf, type FinishSpec, type PanelGeometry, type RingGeometry, type RingPoint } from "./geometry.ts";
-import { RIM_DEPTH_YARNS, RIM_MIN_APOTHEM_RATIO, RIM_MIN_CHORD_RATIO, RIM_MIN_PIECE_SPAN, RIM_YARN_TO_STITCH_RATIO, rimSize, writeRim, type RimPath, type RimPiece } from "./rim.ts";
+import { RIM_DEPTH_YARNS, RIM_MIN_APOTHEM_RATIO, RIM_MIN_CHORD_RATIO, RIM_MIN_PIECE_SPAN, RIM_YARN_TO_STITCH_RATIO, rimPieceFits, rimSize, writeRim, type RimPath, type RimPiece } from "./rim.ts";
 import { LOOP_BACK, LOOP_BOTH, LOOP_FRONT, type PartMesh, type PartMeshOptions, type Vec3 } from "./types.ts";
 
 // ------------------------------------------------------------------ topología
@@ -132,6 +132,14 @@ interface MeshMeta {
   stitchIndexCount: number;
   /** Primer punto global que el remate invisible bajó (= puntos de la malla si no hay remate). */
   finishFrom: number;
+  /** Tramos del borde, en el orden en que se escribieron: trozos y si es cerrado (sin tapas). */
+  rimPaths: readonly RimPathLayout[];
+}
+
+/** Tramo del borde en los búferes: `pieces` trozos de `RIM_PIECE_VERTICES` vértices y, si no es cerrado, dos tapas. */
+export interface RimPathLayout {
+  pieces: number;
+  closed: boolean;
 }
 
 /** Privado: así `PartMesh` queda con la forma del ADR y se puede clonar (sin metadatos, `reuse` se ignora). */
@@ -145,13 +153,14 @@ export function reusedRoundsOf(mesh: PartMesh): number {
 /**
  * Orden de los búferes de una malla armada por `buildPartMesh` (uso interno y pruebas): los
  * vértices e índices de los puntos van primero (`[0, stitchVertexCount)`, `[0, stitchIndexCount)`) y
- * el borde con volumen después. `finishFrom` es el primer punto global que el remate invisible bajó
- * (igual a los puntos de la malla si no hay remate). Sin metadatos (una copia), todo cuenta como puntos.
+ * el borde con volumen después, tramo por tramo (`rimPaths`). `finishFrom` es el primer punto global que
+ * el remate invisible bajó (igual a los puntos de la malla si no hay remate). Sin metadatos (una copia),
+ * todo cuenta como puntos.
  */
-export function meshLayoutOf(mesh: PartMesh): { stitchVertexCount: number; stitchIndexCount: number; finishFrom: number } {
+export function meshLayoutOf(mesh: PartMesh): { stitchVertexCount: number; stitchIndexCount: number; finishFrom: number; rimPaths: readonly RimPathLayout[] } {
   const m = META.get(mesh);
-  if (m) return { stitchVertexCount: m.stitchVertexCount, stitchIndexCount: m.stitchIndexCount, finishFrom: m.finishFrom };
-  return { stitchVertexCount: mesh.vertexCount, stitchIndexCount: mesh.indexCount, finishFrom: mesh.roundStart[mesh.roundStart.length - 1] ?? 0 };
+  if (m) return { stitchVertexCount: m.stitchVertexCount, stitchIndexCount: m.stitchIndexCount, finishFrom: m.finishFrom, rimPaths: m.rimPaths };
+  return { stitchVertexCount: mesh.vertexCount, stitchIndexCount: mesh.indexCount, finishFrom: mesh.roundStart[mesh.roundStart.length - 1] ?? 0, rimPaths: [] };
 }
 
 /** Vueltas que se pueden copiar de una malla: las completas, salvo la del remate invisible. */
@@ -340,6 +349,58 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
       }
       return pg!.count > c && pg!.width[c]! > 0;
     };
+    /**
+     * Tope del borde de la vuelta `c` en la fracción `f`, tal como lo va a escribir el llenado (con el remate invisible si
+     * toca), para medir los trozos antes de escribir la malla. Solo en revolución.
+     */
+    const topScratch: RingPoint = { r: 0, angle: 0, z: 0, nr: 0, nz: 0 };
+    const topAt = (c: number, f: number, out: Float64Array, o: number): void => {
+      const j = Math.min(c + 1, rg!.count - 1);
+      const p = finishRing === j ? finishedRingPoint(rg!, ringPhase, finish, j, f, topScratch) : ringPoint(rg!, ringPhase, j, f, topScratch);
+      out[o] = p.r * Math.cos(p.angle);
+      out[o + 1] = p.r * Math.sin(p.angle);
+      out[o + 2] = p.z;
+    };
+    /**
+     * R2-3 sobre los topes reales (R2-D1 y R2-D2): cada trozo `{ q, lo, hi }` de la vuelta `c` (en el orden del tramo;
+     * `closed`: el último se une con el primero) tiene que caber junto a los ingletes de sus límites con el trozo vecino
+     * (`rimPieceFits`), además de las condiciones de `edgeOk` sobre el perfil. El radio del perfil no alcanza:
+     * en un borrador con giros grandes entre anillos los topes de un anillo de 3 puntos van y vuelven sobre una recta, y
+     * con `limit` a media vuelta el tramo de la vuelta anterior puede empezar en un trozo de un 5 % del punto. Devuelve
+     * el primer trozo que no cabe, o −1.
+     */
+    const piecesFit = (c: number, items: readonly { q: number; lo: number; hi: number }[], closed: boolean): number => {
+      const N = plans[c]!.produced;
+      const m = items.length;
+      if (m === 0) return -1;
+      const ends = new Float64Array(6);
+      const dir = new Float64Array(3 * m);
+      const len = new Float64Array(m);
+      for (let i = 0; i < m; i++) {
+        const it = items[i]!;
+        topAt(c, it.q / N, ends, 0);
+        topAt(c, (it.q + 1) / N, ends, 3);
+        const dx = ends[3]! - ends[0]!;
+        const dy = ends[4]! - ends[1]!;
+        const dz = ends[5]! - ends[2]!;
+        const l = Math.hypot(dx, dy, dz);
+        len[i] = l * (it.hi - it.lo);
+        if (l > 1e-12) {
+          dir[i * 3] = dx / l;
+          dir[i * 3 + 1] = dy / l;
+          dir[i * 3 + 2] = dz / l;
+        }
+      }
+      const cosBetween = (i: number, k: number): number => dir[i * 3]! * dir[k * 3]! + dir[i * 3 + 1]! * dir[k * 3 + 1]! + dir[i * 3 + 2]! * dir[k * 3 + 2]!;
+      const bends: number[] = [];
+      for (let i = 0; i < m; i++) {
+        bends.length = 0;
+        if (i > 0 || (closed && m > 1)) bends.push(cosBetween((i - 1 + m) % m, i));
+        if (i < m - 1 || (closed && m > 1)) bends.push(cosBetween(i, (i + 1) % m));
+        if (!rimPieceFits(len[i]!, half, bends)) return i;
+      }
+      return -1;
+    };
     /** Trozos de los primeros `cap` puntos de la vuelta `c` (sus vértices ya están contados en `roundVertexStart`). */
     const roundPieces = (c: number, cap: number): RimPiece[] => {
       const out: RimPiece[] = [];
@@ -360,7 +421,15 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     };
     const lastLocal = sCount - roundStart[rc]!;
     const partial = lastLocal < plans[rc]!.produced;
-    if (lastLocal > 0 && edgeOk(rc)) {
+    const closedMain = rg !== null && !rg.spiral && !partial;
+    /** Puntos enteros de la vuelta abierta, para medirlos sobre los topes reales (R2-3 con R2-D1). */
+    const mainFits = (): boolean => {
+      if (!rg) return true;
+      const items: { q: number; lo: number; hi: number }[] = [];
+      for (let q = 0; q < lastLocal; q++) items.push({ q, lo: 0, hi: 1 });
+      return piecesFit(rc, items, closedMain) < 0;
+    };
+    if (lastLocal > 0 && edgeOk(rc) && mainFits()) {
       const pieces = roundPieces(rc, lastLocal);
       const leftover: RimPiece[] = [];
       const C = plans[rc]!.consumed;
@@ -386,14 +455,28 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
         const [gA, gB] = rg ? [g, 1] : [0, 1 - g];
         const prev = roundPieces(rc - 1, Infinity);
         const n = prev.length;
+        let items: { q: number; lo: number; hi: number }[] = [];
         for (let q = 0; q < n; q++) {
           const lo = Math.max(0, gA * n - q);
           const hi = Math.min(1, gB * n - q);
-          if (hi - lo >= RIM_MIN_PIECE_SPAN) leftover.push({ ...prev[q]!, u0: lo, u1: hi });
+          if (hi - lo >= RIM_MIN_PIECE_SPAN) items.push({ q, lo, hi });
         }
+        // Un trozo parcial que no cabe junto a su inglete (R2-D2) se descarta: no se puede unir al vecino (es de otro
+        // punto, con su lana y su `faceStitch`), y la tapa pasa al trozo de al lado. Si el que no cabe es un punto entero
+        // (topes que van y vuelven, R2-D1), no hay borde en ese tramo, como en R2-3. En hileras los topes de una fila están
+        // en línea recta (sin inglete) y el ancho de la fila ya lo mira `edgeOk`.
+        while (rg && items.length > 0) {
+          const bad = piecesFit(rc - 1, items, false);
+          if (bad < 0) break;
+          const it = items[bad]!;
+          const partialEnd = (bad === 0 && it.lo > 0) || (bad === items.length - 1 && it.hi < 1);
+          if (partialEnd) items.splice(bad, 1);
+          else items = [];
+        }
+        for (const it of items) leftover.push({ ...prev[it.q]!, u0: it.lo, u1: it.hi });
       }
       const up: [number, number, number] | undefined = rg ? undefined : [0, 0, 1];
-      rimPaths.push({ pieces, closed: rg !== null && !rg.spiral && !partial, ...(up ? { up } : {}) });
+      rimPaths.push({ pieces, closed: closedMain, ...(up ? { up } : {}) });
       if (leftover.length > 0) rimPaths.push({ pieces: leftover, closed: false, ...(up ? { up } : {}) });
       const hRaw = rg ? profile.kind === "revolution" && profile.rings[rc + 1]?.heightCm : profile.kind === "panel" && profile.rows[rc]?.heightCm;
       rimHeight = typeof hRaw === "number" && Number.isFinite(hRaw) && hRaw > 0 ? hRaw : rimWidth;
@@ -432,6 +515,7 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     stitchVertexCount,
     stitchIndexCount,
     finishFrom,
+    rimPaths: rimPaths.filter((p) => p.pieces.length > 0).map((p) => ({ pieces: p.pieces.length, closed: p.closed })),
   };
 
   const positions = new Float32Array(vCount * 3);

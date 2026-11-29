@@ -4,7 +4,8 @@
  *
  * - el borde existe solo donde hay vuelta abierta (la última incluida y, con `limit` a media
  *   vuelta, lo que sigue abierto de la anterior), y cubre cada punto de esa vuelta;
- * - sin triángulos degenerados, sin área invertida y sin NaN, en el borde y en el remate;
+ * - sin triángulos degenerados, sin área invertida y sin NaN, en el borde y en el remate; ninguna sección del tubo
+ *   cruza a la siguiente (deuda R2-D1 y R2-D2 del ADR 0010, con sus semillas como regresión);
  * - sin salto en el remate típico (pieza en espiral completa) y con escalón con `limit`;
  * - color y `faceStitch` del borde (el de su punto), `colorizePartMesh` lo recolorea;
  * - `reuse` no arrastra el borde ni el remate viejos; `surfaceFrame` cae sobre la malla rematada;
@@ -29,8 +30,10 @@ import {
   type PartMesh,
 } from "../src/index.ts";
 import { meshLayoutOf, reusedRoundsOf } from "../src/mesh.ts";
+import { RIM_MAX_BEND_COS, RIM_MITER_CLEARANCE, RIM_PIECE_INDICES, RIM_PIECE_VERTICES, rimMiterReach, rimPieceFits, writeRim, type RimPiece } from "../src/rim.ts";
 import { vertexRangeOfStitches } from "../src/three/policy.ts";
-import { METRICS, allFinite, assertMeshEqual, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, roundPieceText, type Rng } from "./support/fixtures.ts";
+import { METRICS, allFinite, assertMeshEqual, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, rng, roundPieceText, type Rng } from "./support/fixtures.ts";
+import { rimClosedSeamGaps, rimSectionCrossings } from "./support/rim.ts";
 
 const YARNS = ["A", "B", "C"];
 type V3 = [number, number, number];
@@ -106,6 +109,41 @@ function assertRimClean(m: PartMesh, w: number, label: string): void {
     }
     assert.ok(d > 0, `${label}: el triángulo ${t} del borde mira hacia adentro`);
   }
+  // R2-D2: en cada trozo, las secciones quedan ordenadas a lo largo del trozo (el inglete no cruza la sección del medio).
+  const crossing = rimSectionCrossings(m);
+  assert.equal(crossing.length, 0, `${label}: una sección del borde cruza a la siguiente (punto ${crossing[0]?.stitch}, ${crossing[0]?.overlap} cm)`);
+  // R2-12: en un tramo cerrado el marco continuo vuelve al inicio sin media vuelta acumulada (empalme vértice a vértice).
+  const seams = rimClosedSeamGaps(m);
+  assert.equal(seams.length, 0, `${label}: el tramo cerrado ${seams[0]?.path} no empalma (${seams[0]?.gap} cm, uv ${seams[0]?.uvGap})`);
+}
+
+/** Generador de "R2-borde-donde": un documento guardable al azar, su muestra y un `limit` que se usa el 60 % de las veces. */
+const genDonde = (r: Rng) => ({ doc: genSavable(r), metrics: genMetrics(r), a: r.int(0, 40), b: r.int(0, 60), useLimit: r.bool(0.6) });
+
+/** Propiedad de "R2-borde-donde" sobre un caso: el borde está solo en la vuelta abierta y está limpio. */
+function checkDonde({ doc, metrics, a, b, useLimit }: ReturnType<typeof genDonde>): void {
+  for (const part of doc.parts) {
+    const profile = profileOf(part, metrics);
+    const m = buildPartMesh(part, YARNS, profile, useLimit ? { limit: { roundsDone: a, stitchesDone: b } } : {});
+    const rs = m.roundStart;
+    const included = rs.length - 1;
+    const [from, to] = rimTriangles(m);
+    if (included === 0) {
+      assert.equal(to - from, 0, "sin puntos, sin borde");
+      continue;
+    }
+    const last = included - 1;
+    const concrete = concreteRounds(part);
+    const partial = rs[included]! - rs[last]! < (concrete[last]?.count.produced ?? 0);
+    const lo = partial && last >= 1 ? rs[last - 1]! : rs[last]!;
+    for (let t = from; t < to; t++) {
+      const s = m.faceStitch[t]!;
+      assert.ok(s >= lo && s < rs[included]!, `borde sobre el punto ${s}, fuera de la vuelta abierta [${lo}, ${rs[included]})`);
+    }
+    assertRimClean(m, metrics.stitchWidthCm, `${part.id}${useLimit ? " con limit" : ""}`);
+    // La pieza completa también (con el remate), aunque el caso traiga `limit`.
+    if (useLimit) assertRimClean(buildPartMesh(part, YARNS, profile), metrics.stitchWidthCm, `${part.id} completa`);
+  }
 }
 
 /** Pieza redonda al azar que cuadra (espiral, unida o con cadeneta), un tubo abierto o un panel. */
@@ -123,33 +161,7 @@ function genPiece(r: Rng): { part: Part; metrics: ShapeMetrics } {
 
 describe("R2: el borde existe solo donde hay vuelta abierta", () => {
   it("documentos al azar con y sin limit: los triángulos del borde son de la última vuelta incluida (y, a media vuelta, de la anterior)", () => {
-    forAll(
-      "R2-borde-donde",
-      (r) => ({ doc: genSavable(r), metrics: genMetrics(r), a: r.int(0, 40), b: r.int(0, 60), useLimit: r.bool(0.6) }),
-      ({ doc, metrics, a, b, useLimit }) => {
-        for (const part of doc.parts) {
-          const profile = profileOf(part, metrics);
-          const m = buildPartMesh(part, YARNS, profile, useLimit ? { limit: { roundsDone: a, stitchesDone: b } } : {});
-          const rs = m.roundStart;
-          const included = rs.length - 1;
-          const [from, to] = rimTriangles(m);
-          if (included === 0) {
-            assert.equal(to - from, 0, "sin puntos, sin borde");
-            continue;
-          }
-          const last = included - 1;
-          const concrete = concreteRounds(part);
-          const partial = rs[included]! - rs[last]! < (concrete[last]?.count.produced ?? 0);
-          const lo = partial && last >= 1 ? rs[last - 1]! : rs[last]!;
-          for (let t = from; t < to; t++) {
-            const s = m.faceStitch[t]!;
-            assert.ok(s >= lo && s < rs[included]!, `borde sobre el punto ${s}, fuera de la vuelta abierta [${lo}, ${rs[included]})`);
-          }
-          assertRimClean(m, metrics.stitchWidthCm, "aleatorio");
-        }
-      },
-      150,
-    );
+    forAll("R2-borde-donde", genDonde, checkDonde, Number(process.env.R2_RIM_RUNS) || 150);
   });
 
   it("piezas redondas, tubos abiertos y paneles al azar: cada punto de la última vuelta tiene su tramo de borde; sin degenerados ni área invertida", () => {
@@ -242,6 +254,147 @@ describe("R2: el borde existe solo donde hay vuelta abierta", () => {
     assert.equal(m.indexCount, 0);
     const none = buildPartMesh(fixtureAPart(), YARNS, profileOf(fixtureAPart()), { limit: { roundsDone: 0, stitchesDone: 0 } });
     assert.equal(none.vertexCount, 0);
+  });
+});
+
+/**
+ * Deuda de R2 encontrada por QA en R3 (ADR 0010, R2-D1 y R2-D2; cerrada por las enmiendas R2-12 y R2-13):
+ *
+ * - R2-D1: el remate no era la causa (sin remate fallaba igual). En un perfil que se dobla sobre sí mismo (las dos
+ *   últimas vueltas a la misma altura, el radio que sale y vuelve), la normal de los topes pasa de −z a +z dentro de la
+ *   vuelta, y el marco del tubo giraba 180° entre dos secciones seguidas: el vértice k de una sección se unía con el
+ *   opuesto de la siguiente, a través del tubo. Además, con giros grandes entre anillos, los topes de un anillo de 3 o 4
+ *   puntos van y vuelven sobre una recta (quiebres de 150° a 180°), cosa que R2-3 no veía en el radio del perfil.
+ * - R2-D2: un trozo parcial más corto que lo que se mete en él la sección inclinada del inglete.
+ */
+describe("R2: deuda R2-D1 y R2-D2 (marco continuo y R2-3 sobre los topes reales)", () => {
+  /** Semillas de "R2-borde-donde" que fallaban: las 4 del informe de QA de R3 y 4 más del barrido de cierre. */
+  const KNOWN = [424245, 402660, 403146, 400858, 405964, 420961, 20265252, 7004500];
+
+  it("las semillas conocidas de R2-borde-donde quedan limpias (sin caras invertidas ni secciones cruzadas)", () => {
+    for (const seed of KNOWN) {
+      try {
+        checkDonde(genDonde(rng(seed)));
+      } catch (err) {
+        throw new Error(`semilla ${seed}: ${(err as Error).message}`);
+      }
+    }
+  });
+
+  it("R2-D1 se corrige sin quitar el borde: 424245 (p0), 403146 (p3) y 400858 (p1) lo conservan; 420961 (p1), con topes que van y vuelven, no lo lleva", () => {
+    const rimOf = (seed: number, id: string, withLimit: boolean): number => {
+      const c = genDonde(rng(seed));
+      const part = c.doc.parts.find((p) => p.id === id)!;
+      const m = buildPartMesh(part, YARNS, profileOf(part, c.metrics), withLimit && c.useLimit ? { limit: { roundsDone: c.a, stitchesDone: c.b } } : {});
+      return m.vertexCount - meshLayoutOf(m).stitchVertexCount;
+    };
+    assert.ok(rimOf(424245, "p0", false) > 0);
+    assert.ok(rimOf(403146, "p3", false) > 0);
+    assert.ok(rimOf(400858, "p1", true) > 0, "400858 conserva el borde de la vuelta a medias; solo pierde el trozo corto");
+    assert.equal(rimOf(420961, "p1", false), 0);
+  });
+
+  it(`barrido fijo de semillas de R2-borde-donde (400000 en adelante; R2_RIM_SWEEP para cambiar la cantidad)`, () => {
+    const count = Number(process.env.R2_RIM_SWEEP) || 500;
+    for (let seed = 400000; seed < 400000 + count; seed++) {
+      try {
+        checkDonde(genDonde(rng(seed)));
+      } catch (err) {
+        throw new Error(`semilla ${seed}: ${(err as Error).message}`);
+      }
+    }
+  });
+
+  /**
+   * Borde sintético de seis trozos sobre un octógono (R2-D1). `tilt`: parte de la normal de los topes del tercer punto
+   * a lo largo de su tangente (QA de R2-12: con 0,3 el promedio crudo de −z y +z deja solo esa parte, que el marco
+   * descarta, y la sección del medio giraba 90°; `normalAt` lo evita). Devuelve el peor coseno medio.
+   */
+  const synthWorstCos = (tilt: number): number => {
+    // Seis trozos sobre un octógono de radio 2, en el plano z = 0. Las normales de los topes miran hacia −z hasta la
+    // mitad y hacia +z después; el cambio cae dentro del tercer punto, como en un perfil que se dobla sobre sí mismo.
+    // Antes de R2-12 el marco giraba 180° entre la sección del medio y la del final de ese punto: peor coseno 0,099.
+    const k = 6;
+    const corner = (i: number): [number, number, number] => [2 * Math.cos((i * Math.PI) / 4), 2 * Math.sin((i * Math.PI) / 4), 0];
+    const pieces: RimPiece[] = [];
+    for (let i = 0; i < k; i++) pieces.push({ stitch: i, base: i * 3, bp: 1, u0: 0, u1: 1 });
+    const vertices = 3 * k + k * RIM_PIECE_VERTICES + 2 * (RIM_SECTION_SEGMENTS + 1);
+    const indices = k * RIM_PIECE_INDICES + 2 * RIM_SECTION_SEGMENTS * 3;
+    const b = {
+      positions: new Float32Array(vertices * 3),
+      normals: new Float32Array(vertices * 3),
+      uvs: new Float32Array(vertices * 2),
+      yarn: new Uint8Array(vertices),
+      loop: new Uint8Array(vertices),
+      seed: new Uint8Array(vertices),
+      indices: new Uint32Array(indices),
+      faceStitch: new Uint32Array(indices / 3),
+    };
+    for (let i = 0; i < k; i++) {
+      const tops = [corner(i), corner(i + 1)];
+      const nz = [i < 2 || i === 2 ? -1 : 1, i < 2 ? -1 : 1];
+      for (let e = 0; e < 2; e++) {
+        const v = i * 3 + 1 + e;
+        b.positions.set(tops[e]!, v * 3);
+        const t = i === 2 ? [(tops[1]![0] - tops[0]![0]) / 2, (tops[1]![1] - tops[0]![1]) / 2, 0] : [0, 0, 0];
+        const tl = Math.hypot(t[0]!, t[1]!) || 1;
+        const nv = [(tilt * t[0]!) / tl, (tilt * t[1]!) / tl, nz[e]!];
+        const nl = Math.hypot(nv[0]!, nv[1]!, nv[2]!);
+        b.normals.set([nv[0]! / nl, nv[1]! / nl, nv[2]! / nl], v * 3);
+      }
+    }
+    const end = writeRim(b, { v: 3 * k, ix: 0 }, [{ pieces, closed: false }], { d: 0.175, w: 0.5, h: 0.5 });
+    assert.deepEqual(end, { v: vertices, ix: indices });
+    let worst = Infinity;
+    const P = (v: number) => [b.positions[v * 3]!, b.positions[v * 3 + 1]!, b.positions[v * 3 + 2]!];
+    for (let t = 0; t < indices / 3; t++) {
+      const ids = [0, 1, 2].map((q) => b.indices[t * 3 + q]!);
+      const [A, B, C] = ids.map(P) as [number[], number[], number[]];
+      const u = [B[0]! - A[0]!, B[1]! - A[1]!, B[2]! - A[2]!];
+      const w = [C[0]! - A[0]!, C[1]! - A[1]!, C[2]! - A[2]!];
+      const n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
+      const l = Math.hypot(n[0]!, n[1]!, n[2]!);
+      let d = 0;
+      for (const v of ids) d += (n[0]! * b.normals[v * 3]! + n[1]! * b.normals[v * 3 + 1]! + n[2]! * b.normals[v * 3 + 2]!) / l / 3;
+      worst = Math.min(worst, d);
+    }
+    return worst;
+  };
+
+  it("R2-D1: la normal de los topes pasa de −z a +z dentro de un punto y el tubo no se da vuelta", () => {
+    // Las normales de los topes miran hacia −z hasta la mitad y hacia +z después; el cambio cae dentro del tercer punto,
+    // como en un perfil que se dobla sobre sí mismo. Antes de R2-12 el marco giraba 180° entre la sección del medio y la
+    // del final de ese punto: peor coseno 0,099.
+    const worst = synthWorstCos(0);
+    assert.ok(worst > 0.2, `peor coseno medio ${worst.toFixed(3)}`);
+  });
+
+  it("R2-D1: con las normales de los topes inclinadas a lo largo del trozo, la sección del medio no gira (normalAt)", () => {
+    const worst = synthWorstCos(0.3);
+    assert.ok(worst > 0.2, `peor coseno medio ${worst.toFixed(3)}`);
+  });
+
+  it("R2-D2: lo que el inglete se mete en el trozo crece con el quiebre; un trozo de 0,056 del punto en un anillo de 19 no cabe y uno de medio punto sí", () => {
+    const half = 1;
+    assert.equal(rimMiterReach(1, half), 0, "sin quiebre, sin inglete");
+    let prev = -1;
+    for (let deg = 0; deg <= 135; deg += 5) {
+      const r = rimMiterReach(Math.cos((deg * Math.PI) / 180), half);
+      assert.ok(r > prev, `crece con el quiebre (${deg}°)`);
+      prev = r;
+    }
+    assert.ok(Math.abs(rimMiterReach(-0.5, half) - Math.sqrt(3)) < 1e-12, "anillo de 3: semigrosor × sin 60° / cos 60°");
+    assert.equal(rimMiterReach(RIM_MAX_BEND_COS - 1e-6, half), Infinity, "más allá del quiebre máximo no cabe nada");
+    assert.ok(rimPieceFits(1, half, []), "sin ingletes (dos tapas), cualquier largo");
+    // Caso de 400858: anillo de 19 puntos de radio 1,37 cm, semigrosor 0,159 cm.
+    const n = 19;
+    const r = 1.37;
+    const an = RIM_YARN_TO_STITCH_RATIO * (0.45454545454545453 * 2) / 2;
+    const chord = 2 * r * Math.sin(Math.PI / n);
+    const bend = Math.cos((2 * Math.PI) / n);
+    assert.ok(!rimPieceFits(0.056 * chord, an, [bend]));
+    assert.ok(rimPieceFits(0.5 * chord, an, [bend]));
+    assert.ok(RIM_MITER_CLEARANCE >= 1);
   });
 });
 
