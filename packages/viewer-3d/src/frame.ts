@@ -3,7 +3,7 @@
  * `SurfaceAt`). Usa la misma geometría que `buildPartMesh`, así que el ancla cae sobre la malla.
  */
 import type { PartProfile } from "@loopitalab/pattern-core";
-import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, type FinishSpec } from "./geometry.ts";
+import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, ringNormal, ringsGeometry, type FinishSpec, type RingGeometry } from "./geometry.ts";
 import type { Frame, PartMesh, Vec3 } from "./types.ts";
 
 /** Índice del anillo o fila con ese número visible; si no existe, el más cercano (acotado). */
@@ -54,13 +54,17 @@ const DEFAULT_FRAME = (round: number): Frame => ({
  *
  * Con la malla de una pieza en espiral completa, la última vuelta sigue el remate invisible (R2):
  * el marco de los últimos puntos baja con ellos. Sin la malla no hay remate (no se sabe si está completa).
+ *
+ * Con la forma de la malla (`mesh.shape`, R5) se usan sus anillos: el relleno estimado y el centro corrido por los
+ * aumentos de un lado. Así el ancla cae sobre la malla inflada y asimétrica, y las partes cosidas se apoyan en ella. Sin
+ * la malla, la forma de revolución.
  */
 export function surfaceFrame(profile: PartProfile, round: number, stitch: number, opts: { mesh?: PartMesh } = {}): Frame {
   if (profile?.kind === "panel") return panelFrame(profile, round, stitch);
   const rings = Array.isArray(profile?.rings) ? profile.rings : [];
   const picked = pickIndex(rings.map((r) => r.round), round);
   if (picked.index < 0) return DEFAULT_FRAME(0);
-  const g = revolutionGeometry(profile);
+  const g = shapedGeometry(revolutionGeometry(profile), opts?.mesh);
   const j = picked.index;
   const n = rings[j]!.stitches;
   const s = pickStitch(stitch, n);
@@ -73,19 +77,31 @@ export function surfaceFrame(profile: PartProfile, round: number, stitch: number
   const p = finishedRingPoint(g, phase, finish, j, f);
   const a = n > 0 ? finishedRingPoint(g, phase, finish, j, s.stitch / n) : p;
   const b = n > 0 ? finishedRingPoint(g, phase, finish, j, (s.stitch + 1) / n) : p;
-  const mx = a.r * Math.cos(a.angle) + b.r * Math.cos(b.angle);
-  const my = a.r * Math.sin(a.angle) + b.r * Math.sin(b.angle);
+  // Ángulo alrededor del centro del anillo en ese punto (R5: con asimetría, el centro no está en el eje).
+  const mx = a.cx + a.r * Math.cos(a.angle) + b.cx + b.r * Math.cos(b.angle) - 2 * p.cx;
+  const my = a.cy + a.r * Math.sin(a.angle) + b.cy + b.r * Math.sin(b.angle) - 2 * p.cy;
   const angle = Math.hypot(mx, my) > 1e-12 ? Math.atan2(my, mx) : p.angle;
   const cs = Math.cos(angle);
   const sn = Math.sin(angle);
-  // Meridiano: la tangente del perfil (nz, −nr rotada) hacia las vueltas siguientes.
-  const mr = -p.nz;
-  const mz = p.nr;
-  const normal: Vec3 = [p.nr * cs, p.nr * sn, p.nz];
+  // Normal con la inclinación por el corrimiento del centro (sin corrimiento, `(nr cos, nr sen, nz)`), y meridiano =
+  // normal × tangente, hacia las vueltas siguientes (`tangent × meridian = normal`).
   const tangent: Vec3 = [-sn, cs, 0];
-  const meridian: Vec3 = [mr * cs, mr * sn, mz];
+  let normal: Vec3;
+  let meridian: Vec3;
+  let position: Vec3;
+  if (g.cx) {
+    normal = [0, 0, 0];
+    ringNormal(p, cs, sn, normal, 0);
+    meridian = [-normal[2] * cs, -normal[2] * sn, normal[0] * cs + normal[1] * sn];
+    position = [p.cx + p.r * cs, p.cy + p.r * sn, p.z];
+  } else {
+    // Sin corrimiento, el cálculo de antes de R5 (los mismos bits).
+    normal = [p.nr * cs, p.nr * sn, p.nz];
+    meridian = [-p.nz * cs, -p.nz * sn, p.nr];
+    position = [p.r * cs, p.r * sn, p.z];
+  }
   return {
-    position: [p.r * cs, p.r * sn, p.z],
+    position,
     normal,
     tangent,
     meridian,
@@ -94,6 +110,23 @@ export function surfaceFrame(profile: PartProfile, round: number, stitch: number
     clamped: picked.clamped || s.clamped,
   };
 }
+
+/**
+ * Geometría de la superficie dibujada: la forma de la malla (`mesh.shape`, R5) si coincide con el perfil, con la misma
+ * función que usó `buildPartMesh` (los mismos bits); si no, la de revolución.
+ */
+function shapedGeometry(base: RingGeometry, mesh: PartMesh | undefined): RingGeometry {
+  const shape = mesh?.shape;
+  if (!shape || shape.r.length !== base.count || shape.z.length !== base.count) return base;
+  let same = true;
+  for (let j = 0; j < base.count && same; j++) same = shape.r[j] === base.r[j] && shape.z[j] === base.z[j];
+  return same && !hasCenter(shape.cx, shape.cy) ? base : ringsGeometry(shape.r, shape.z, base.spiral, shape.cx, shape.cy);
+}
+
+const hasCenter = (cx: Float64Array, cy: Float64Array): boolean => {
+  for (let j = 0; j < cx.length; j++) if (cx[j] !== 0 || cy[j] !== 0) return true;
+  return false;
+};
 
 /**
  * Remate de la malla, con la misma regla que `buildPartMesh`: la malla tiene todas las vueltas del

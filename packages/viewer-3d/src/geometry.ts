@@ -18,6 +18,19 @@ export interface RingGeometry {
   nr: Float64Array;
   nz: Float64Array;
   spiral: boolean;
+  /**
+   * Centro de cada anillo (R5, asimetría por aumentos de un lado; ADR 0015, sección 3), o `null` si todos están en el
+   * eje: entonces la malla usa exactamente el camino de revolución de antes (R5-S2, los mismos bits).
+   */
+  cx: Float64Array | null;
+  cy: Float64Array | null;
+  /**
+   * Inclinación de la normal por el corrimiento del centro: `Δcx / L` y `Δcy / L`, con `L` el largo de la diferencia
+   * del meridiano que da `nr` y `nz`. La normal en el ángulo θ es `(nr cos θ, nr sen θ, nz − kx cos θ − ky sen θ)`,
+   * normalizada (ver `ringNormal`). `null` junto con `cx`.
+   */
+  kx: Float64Array | null;
+  ky: Float64Array | null;
 }
 
 const finite = (x: number): number => (Number.isFinite(x) ? x : 0);
@@ -32,36 +45,57 @@ export function revolutionGeometry(profile: RevolutionProfile): RingGeometry {
   const n = rings.length;
   const r = new Float64Array(n);
   const z = new Float64Array(n);
-  const dz = new Float64Array(n);
-  const nr = new Float64Array(n);
-  const nz = new Float64Array(n);
   for (let j = 0; j < n; j++) {
     const ring = rings[j];
     r[j] = Math.max(0, finite(ring?.radiusCm ?? 0));
     z[j] = finite(ring?.zCm ?? 0);
-    dz[j] = j === 0 ? 0 : z[j]! - z[j - 1]!;
   }
+  return ringsGeometry(r, z, profile.spiral === true, null, null);
+}
+
+/**
+ * Geometría de anillos con radios, alturas y (opcional) centros dados: la subida, la normal del meridiano y, con
+ * centros, su inclinación, con la regla de `revolutionGeometry` (la usan también el relleno y la asimetría de R5, así la
+ * malla, el remate y las anclas leen la misma superficie). Con `cx` y `cy` en `null`, o todos en cero, sin centros.
+ */
+export function ringsGeometry(r: Float64Array, z: Float64Array, spiral: boolean, cx: Float64Array | null, cy: Float64Array | null): RingGeometry {
+  const n = Math.min(r.length, z.length);
+  const dz = new Float64Array(n);
+  const nr = new Float64Array(n);
+  const nz = new Float64Array(n);
+  let shifted = false;
+  if (cx && cy && cx.length >= n && cy.length >= n) for (let j = 0; j < n && !shifted; j++) shifted = cx[j] !== 0 || cy[j] !== 0;
+  const kx = shifted ? new Float64Array(n) : null;
+  const ky = shifted ? new Float64Array(n) : null;
+  for (let j = 0; j < n; j++) dz[j] = j === 0 ? 0 : z[j]! - z[j - 1]!;
   for (let j = 0; j < n; j++) {
-    let [tr, tz] = tangentBetween(r, z, Math.max(0, j - 1), Math.min(n - 1, j + 1));
-    if (tr === 0 && tz === 0) [tr, tz] = tangentBetween(r, z, j, Math.min(n - 1, j + 1));
-    if (tr === 0 && tz === 0) [tr, tz] = tangentBetween(r, z, Math.max(0, j - 1), j);
-    if (tr === 0 && tz === 0) {
+    let a = Math.max(0, j - 1);
+    let b = Math.min(n - 1, j + 1);
+    let [tr, tz, len] = tangentBetween(r, z, a, b);
+    if (len === 0) [tr, tz, len] = tangentBetween(r, z, (a = j), (b = Math.min(n - 1, j + 1)));
+    if (len === 0) [tr, tz, len] = tangentBetween(r, z, (a = Math.max(0, j - 1)), (b = j));
+    if (len === 0) {
       // Anillos coincidentes (vueltas vacías): normal radial, sin NaN.
       nr[j] = 1;
       nz[j] = 0;
     } else {
       nr[j] = tz;
       nz[j] = -tr;
+      if (kx && ky) {
+        kx[j] = (cx![b]! - cx![a]!) / len;
+        ky[j] = (cy![b]! - cy![a]!) / len;
+      }
     }
   }
-  return { count: n, r, z, dz, nr, nz, spiral: profile.spiral === true };
+  return { count: n, r, z, dz, nr, nz, spiral, cx: shifted ? cx!.subarray(0, n) : null, cy: shifted ? cy!.subarray(0, n) : null, kx, ky };
 }
 
-function tangentBetween(r: Float64Array, z: Float64Array, a: number, b: number): [number, number] {
+/** Tangente unitaria del meridiano entre los anillos `a` y `b`, con su largo (0 si coinciden). */
+function tangentBetween(r: Float64Array, z: Float64Array, a: number, b: number): [number, number, number] {
   const tr = r[b]! - r[a]!;
   const tz = z[b]! - z[a]!;
   const len = Math.hypot(tr, tz);
-  return len > 1e-12 ? [tr / len, tz / len] : [0, 0];
+  return len > 1e-12 ? [tr / len, tz / len, len] : [0, 0, 0];
 }
 
 /**
@@ -82,6 +116,34 @@ export interface RingPoint {
   z: number;
   nr: number;
   nz: number;
+  /** Centro del anillo en ese punto (0 sin asimetría) e inclinación de la normal (ver `RingGeometry.kx`). */
+  cx: number;
+  cy: number;
+  kx: number;
+  ky: number;
+}
+
+/** Un `RingPoint` vacío (para reutilizar). */
+export const ringPointScratch = (): RingPoint => ({ r: 0, angle: 0, z: 0, nr: 0, nz: 0, cx: 0, cy: 0, kx: 0, ky: 0 });
+
+/**
+ * Normal unitaria del punto `p` en su ángulo, con la inclinación por el corrimiento del centro: el producto de la
+ * tangente de la vuelta `(−sen θ, cos θ, 0)` por la dirección del meridiano `(Δr cos θ + Δcx, Δr sen θ + Δcy, Δz)`.
+ * Sin corrimiento es `(nr cos θ, nr sen θ, nz)`. Escribe en `out[o..o+2]`.
+ */
+export function ringNormal(p: RingPoint, cs: number, sn: number, out: { [i: number]: number }, o: number): void {
+  const nz = p.nz - cs * p.kx - sn * p.ky;
+  const len = Math.sqrt(p.nr * p.nr + nz * nz);
+  const inv = len > 1e-12 ? 1 / len : 0;
+  if (inv === 0) {
+    out[o] = cs;
+    out[o + 1] = sn;
+    out[o + 2] = 0;
+    return;
+  }
+  out[o] = p.nr * cs * inv;
+  out[o + 1] = p.nr * sn * inv;
+  out[o + 2] = nz * inv;
 }
 
 /** Diferencia de giro entre dos anillos, en vueltas, llevada a [−0,5; 0,5) (el giro se guarda módulo 1). */
@@ -105,16 +167,32 @@ const phaseStep = (a: number, b: number): number => {
  * reutiliza si se pasa (la malla no crea un objeto por vértice).
  */
 export function ringPoint(g: RingGeometry, phase: ArrayLike<number> | undefined, j: number, f: number, out?: RingPoint): RingPoint {
-  const p = out ?? { r: 0, angle: 0, z: 0, nr: 0, nz: 0 };
+  const p = out ?? ringPointScratch();
   p.angle = TWO_PI * ringTurn(g, phase, j, f);
   p.z = ringZ(g, j, f);
+  const cx = g.cx;
   if (!g.spiral || j < 2) {
     p.r = g.r[j]!;
     p.nr = g.nr[j]!;
     p.nz = g.nz[j]!;
+    if (cx) {
+      p.cx = cx[j]!;
+      p.cy = g.cy![j]!;
+      p.kx = g.kx![j]!;
+      p.ky = g.ky![j]!;
+    } else p.cx = p.cy = p.kx = p.ky = 0;
     return p;
   }
   const t = 1 - f;
+  if (cx) {
+    const cy = g.cy!;
+    const kx = g.kx!;
+    const ky = g.ky!;
+    p.cx = cx[j]! - (cx[j]! - cx[j - 1]!) * t;
+    p.cy = cy[j]! - (cy[j]! - cy[j - 1]!) * t;
+    p.kx = kx[j]! - (kx[j]! - kx[j - 1]!) * t;
+    p.ky = ky[j]! - (ky[j]! - ky[j - 1]!) * t;
+  } else p.cx = p.cy = p.kx = p.ky = 0;
   p.r = g.r[j]! - (g.r[j]! - g.r[j - 1]!) * t;
   const nr = g.nr[j]! - (g.nr[j]! - g.nr[j - 1]!) * t;
   const nz = g.nz[j]! - (g.nz[j]! - g.nz[j - 1]!) * t;
@@ -130,7 +208,7 @@ export function ringPoint(g: RingGeometry, phase: ArrayLike<number> | undefined,
 }
 
 /** Ángulo del punto del anillo `j` en la fracción `f`, en vueltas (sin reducir módulo 1). Ver `ringPoint`. */
-export function ringTurn(g: RingGeometry, phase: ArrayLike<number> | undefined, j: number, f: number): number {
+export function ringTurn(g: Pick<RingGeometry, "spiral">, phase: ArrayLike<number> | undefined, j: number, f: number): number {
   const pj = finite(phase?.[j] ?? 0);
   if (!g.spiral || j < 2) return f + pj;
   return f + pj - phaseStep(finite(phase?.[j - 1] ?? 0), pj) * (1 - f);
@@ -197,7 +275,7 @@ export function invisibleFinish(g: RingGeometry, phase: ArrayLike<number> | unde
   return { ring: j, from: (n - k) / n, residual: INVISIBLE_FINISH_SEAM_RATIO, angle: skew <= (0.5 * k) / n };
 }
 
-const finishScratch: RingPoint = { r: 0, angle: 0, z: 0, nr: 0, nz: 0 };
+const finishScratch: RingPoint = ringPointScratch();
 
 /**
  * `ringPoint` con el remate invisible: en el anillo `finish.ring`, desde `finish.from`, el punto
@@ -221,6 +299,13 @@ export function finishedRingPoint(g: RingGeometry, phase: ArrayLike<number> | un
   }
   p.r = q.r + (p.r - q.r) * k;
   p.z = q.z + (p.z - q.z) * k;
+  if (g.cx) {
+    // El centro (y la inclinación de la normal) también baja hacia el anillo de abajo, como el radio (R5).
+    p.cx = q.cx + (p.cx - q.cx) * k;
+    p.cy = q.cy + (p.cy - q.cy) * k;
+    p.kx = q.kx + (p.kx - q.kx) * k;
+    p.ky = q.ky + (p.ky - q.ky) * k;
+  }
   const nr = q.nr + (p.nr - q.nr) * k;
   const nz = q.nz + (p.nz - q.nz) * k;
   const len = Math.sqrt(nr * nr + nz * nz);

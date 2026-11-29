@@ -13,6 +13,7 @@ import { forAll, rng, type Rng } from "../../../pattern-core/test/support/proper
 import { genWrittenV2 } from "../../../pattern-core/test/support/written-gen.ts";
 import type { PartMesh } from "../../src/index.ts";
 import { meshLayoutOf } from "../../src/mesh.ts";
+import { finishedRingPoint, invisibleFinish, ringsGeometry } from "../../src/geometry.ts";
 
 export { FIXTURE_GAUGE, fixtureAPart, fixtureBPart, forAll, genWrittenV2, rng, writtenOf, yarnA, yarnB, yarnC, type Rng };
 
@@ -137,4 +138,21 @@ export function referenceScene(): WrittenPattern {
     piece("nariz", 5, 2, 1),
     piece("panza", 6, 4, 4),
   ]);
+}
+
+/**
+ * Centro del anillo `j` en la fracción `f` de la vuelta tal como lo dibuja la malla (R5: con la asimetría, el centro del
+ * anillo no está en el eje; con la pieza completa en espiral, también baja con el remate invisible). Para medir ángulos
+ * "vistos desde el centro del anillo" en las pruebas. [0, 0] sin `mesh.shape`.
+ */
+export function drawnCenter(mesh: PartMesh, profile: PartProfile, j: number, f: number): [number, number] {
+  const shape = mesh.shape;
+  if (!shape || profile.kind !== "revolution") return [0, 0];
+  const g = ringsGeometry(shape.r, shape.z, profile.spiral, shape.cx, shape.cy);
+  const rs = mesh.roundStart;
+  const R = profile.rings.length - 1;
+  const complete = rs.length === profile.rings.length && R >= 1 && rs[R]! - rs[R - 1]! === profile.rings[R]!.stitches;
+  const finish = complete ? invisibleFinish(g, mesh.ringPhase, profile.rings[R]!.stitches) : null;
+  const p = finishedRingPoint(g, mesh.ringPhase, finish, j, f);
+  return [p.cx, p.cy];
 }

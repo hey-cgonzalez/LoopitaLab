@@ -11,7 +11,7 @@ import { describe, it } from "node:test";
 import { STITCHES, concreteRounds, expandRound, partDimensions, recommendedLimitUsage, type Item, type Part, type StitchCode, type WrittenPattern } from "@loopitalab/pattern-core";
 import { RIM_YARN_TO_STITCH_RATIO, buildPartMesh, buildScene, colorizePartMesh, profileToSvg, shapeSignature, surfaceFrame, type PartMesh } from "../src/index.ts";
 import { meshLayoutOf, reusedRoundsOf } from "../src/mesh.ts";
-import { METRICS, allFinite, assertMeshEqual, assertMeshPrefix, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, roundPieceText, type Rng } from "./support/fixtures.ts";
+import { METRICS, allFinite, assertMeshEqual, assertMeshPrefix, drawnCenter, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, roundPieceText, type Rng } from "./support/fixtures.ts";
 
 const YARNS = ["A", "B", "C"];
 const CODES = Object.keys(STITCHES) as StitchCode[];
@@ -250,12 +250,14 @@ describe("G9: surfaceFrame", () => {
         const top = [...tops].filter((v) => mesh.uvs[v * 2 + 1] === 1);
         assert.equal(top.length, 2);
         const mid = [0, 1, 2].map((q) => (mesh.positions[top[0]! * 3 + q]! + mesh.positions[top[1]! * 3 + q]!) / 2);
-        const angle = (p: readonly number[]) => Math.atan2(p[1]!, p[0]!);
+        // Visto desde el centro del anillo en ese punto (R5: con asimetría, el fixture B lo corre del eje).
+        const [cx, cy] = drawnCenter(mesh, profile, c + 1, (k + 0.5) / ring.stitches);
+        const angle = (p: readonly number[]) => Math.atan2(p[1]! - cy, p[0]! - cx);
         let d = Math.abs(angle(mid) - angle(f.position));
         if (d > Math.PI) d = 2 * Math.PI - d;
         assert.ok(d < 1e-5, `ángulo del ancla ${angle(f.position)} frente a ${angle(mid)}`);
         // En espiral el radio va del anillo anterior al suyo a lo largo de la vuelta (hélice continua, T21); en vueltas unidas, el del anillo.
-        const rf = Math.hypot(f.position[0], f.position[1]);
+        const rf = Math.hypot(f.position[0] - cx, f.position[1] - cy);
         if (profile.spiral) {
           const prev = profile.rings[c]!.radiusCm;
           assert.ok(rf >= Math.min(prev, ring.radiusCm) - 1e-9 && rf <= Math.max(prev, ring.radiusCm) + 1e-9, `radio ${rf} fuera de [${prev}, ${ring.radiusCm}]`);
@@ -311,6 +313,18 @@ describe("G11: partDimensions coincide con bounds (± el alto de una vuelta)", (
     if (profile.kind === "panel") {
       assert.ok(Math.abs(max[0]! - min[0]! - dims.widthCm) <= 1e-5);
       assert.ok(Math.abs(all.max[0] - all.min[0] - dims.widthCm) <= 1e-5, "sin borde en los costados del panel");
+      return;
+    }
+    // R5 (ADR 0015, sección 4, G11 precisada): con asimetría (centros corridos, como el fixture B con los aumentos al
+    // inicio de cada vuelta) la caja queda dentro del diámetro ± 2 max |o|; el alto no cambia (la asimetría no toca z).
+    const shape = mesh.shape!;
+    let maxO = 0;
+    for (let j = 0; j < shape.cx.length; j++) maxO = Math.max(maxO, Math.hypot(shape.cx[j]!, shape.cy[j]!));
+    if (maxO > 0) {
+      const widest = profile.rings.reduce((a, b) => (b.radiusCm > a.radiusCm ? b : a));
+      const sampling = widest.radiusCm * (1 - Math.cos(Math.PI / Math.max(1, widest.stitches)));
+      const box = Math.max(max[0]! - min[0]!, max[1]! - min[1]!);
+      assert.ok(box <= dims.widthCm + 2 * maxO + 1e-4 && box >= dims.widthCm - sampling - s - 2 * maxO - 1e-4, `caja ${box} frente a ${dims.widthCm} ± ${2 * maxO}`);
       return;
     }
     // Diámetro: el radio de los vértices llega al máximo del perfil; la caja, salvo el muestreo del polígono.
