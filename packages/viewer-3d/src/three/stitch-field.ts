@@ -536,10 +536,21 @@ export function buildStitchAtlas(size: number = STITCH_NORMAL_MAP_SIZE, opts: St
   const L = stitchAtlasLayout(size);
   const { size: n, guard: g, rim, rows } = L;
   const frames = atlasNormalFrames(L);
-  // Punto.
-  const h = stitchHeightField(n, opts);
+  // Punto: alturas y dirección de la hebra en una sola pasada (lo mismo que `stitchHeightField` y `stitchStrandField`).
+  const h = new Float32Array(n * n);
+  const sd = new Float32Array(n * n * 2);
+  for (let y = 0; y < n; y++) {
+    const v = (y + 0.5) / n;
+    for (let x = 0; x < n; x++) {
+      const q = stitchSampleAt((x + 0.5) / n, v, opts);
+      const i = y * n + x;
+      h[i] = q.h;
+      sd[i * 2] = (q.dx * q.dx - q.dy * q.dy) * q.w;
+      sd[i * 2 + 1] = 2 * q.dx * q.dy * q.w;
+    }
+  }
   const sn = normalsFromHeights(h, n, PB_NORMAL_SLOPE, n, n / A, frames.stitch);
-  const sf = fieldBytes(h, stitchCavity(h, n), n, stitchStrandField(n, opts));
+  const sf = fieldBytes(h, stitchCavity(h, n), n, sd);
   // Borde: `rim − 1` filas distintas (periódico en s) y la última repite la primera.
   const ru = rim - 1;
   const rh = new Float32Array(n * ru);
