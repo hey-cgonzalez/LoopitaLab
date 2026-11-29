@@ -69,12 +69,17 @@ describe("QA R4: borde, atlas y tabla", () => {
     assert.ok(max < 0.06, `diferencia máxima de H ${max.toFixed(4)}`);
   });
 
-  it("atlas: los límites del punto, las guardas y el borde caen en múltiplos de 32 filas (mipmaps 0 a 5 sin mezcla) y la guarda cubre el parallax", () => {
+  it("atlas: los límites del punto, las guardas y el borde caen en múltiplos de 32 filas (mipmaps 0 a 5 sin mezcla) y la guarda cubre el parallax también en el mip 2", () => {
     const L = stitchAtlasLayout(STITCH_NORMAL_MAP_SIZE);
-    assert.deepEqual(L, { size: 256, guard: 32, rim: 64, rows: 384 });
+    assert.deepEqual(L, { size: 256, guard: 64, rim: 64, rows: 448 });
     for (const b of [L.size, L.size + L.guard, L.size + L.guard + L.rim, L.rows]) assert.equal(b % 32, 0, `límite en la fila ${b}`);
-    // El corrimiento del parallax (en altos del punto) cabe en la guarda con margen para el filtro bilineal del mip 0.
-    assert.ok(PARALLAX_MAX_OFFSET * L.size + 1 < L.guard, `parallax ${PARALLAX_MAX_OFFSET * L.size} filas contra ${L.guard}`);
+    // El corrimiento máximo del parallax (en altos del punto) más la huella del filtro en el mip 2 (un texel del mip 2
+    // son 4 filas; el bilineal toca el texel vecino: 2 texeles, 8 filas) cabe en la guarda sin tocar el borde.
+    const reach = PARALLAX_MAX_OFFSET * L.size;
+    for (const mip of [0, 1, 2]) {
+      const footprint = 2 * 2 ** mip;
+      assert.ok(reach + footprint <= L.guard, `mip ${mip}: parallax ${reach.toFixed(1)} + ${footprint} filas contra ${L.guard}`);
+    }
   });
 
   it("'neutro = base' en la tabla: sin `metallic` se escribe 0 y no cuenta como cambio; con `metallic` solo cambia el cuarto valor", () => {

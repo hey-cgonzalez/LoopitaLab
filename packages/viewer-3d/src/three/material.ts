@@ -75,7 +75,7 @@ import {
   STITCH_SEED_TONE,
 } from "./constants.ts";
 import { RIM_UV_GUARD } from "../rim.ts";
-import { SPARKLE_GLSL } from "./sparkle.ts";
+import { CELL_V_GLSL, SPARKLE_GLSL } from "./sparkle.ts";
 import { STITCH_FIELD_MAX_H, stitchAtlasLayout } from "./stitch-field.ts";
 
 /** Gris medio para las entradas de la tabla sin lana (mismo valor que `SILHOUETTE_FALLBACK_HEX`). */
@@ -248,7 +248,8 @@ const STRAND_CHUNK = `#if defined( USE_AOMAP ) && defined( USE_NORMALMAP_TANGENT
 {
   vec2 fiberGx = dFdx(vAoMapUv);
   vec2 fiberGy = dFdy(vAoMapUv);
-  vec2 fiberCell = vec2(fract(vStitchU) * float(SPARKLE_CELLS_U), fract(vStitchV) * float(SPARKLE_CELLS_V));
+  // En el borde, la v va en altos de punto (fiberCellV): las celdas tienen la misma forma que en el punto.
+  vec2 fiberCell = vec2(fract(vStitchU) * float(SPARKLE_CELLS_U), fiberCellV(vStitchV) * float(SPARKLE_CELLS_V));
   float fiberAa = max(fwidth(fiberCell.x), 1e-4);
   // Las chispas se apagan con la distancia: cuando una celda mide menos de unos 2 px no se promedian como brillo.
   float fiberNear = 1.0 - smoothstep(SPARKLE_FADE_NEAR, SPARKLE_FADE_FAR, fiberAa);
@@ -357,6 +358,7 @@ diffuseColor.rgb += FIBER_HALO_RIM * vYarnLook.x * fiberFresnel * (vec3(1.0) - d
       `#include <common>
 ${FIBER_DEFINES}
 ${SPARKLE_GLSL}
+${CELL_V_GLSL}
 flat varying vec3 vYarnColor;
 flat varying vec4 vYarnLook;
 flat varying float vLoop;
@@ -544,6 +546,7 @@ if (furLayer > furCount) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`,
       `#include <common>
 #define SPARKLE_TILT 0.0
 ${SPARKLE_GLSL}
+${CELL_V_GLSL}
 flat varying vec3 vYarnColor;
 flat varying float vFurT;
 flat varying float vSeed;
@@ -555,7 +558,7 @@ varying vec2 vFurUv;`,
 {
   // Pelos: una celda por pelo (${FUR_STRANDS_PER_STITCH} por punto a lo ancho), con centro, grosor e inclinación
   // deterministas (semilla del punto y celda). Se afinan hacia afuera; lo que no es pelo no se dibuja.
-  vec2 furG = vec2(fract(vFurUv.x) * ${f(FUR_STRANDS_PER_STITCH)}, fract(vFurUv.y) * ${f(FUR_STRANDS_PER_STITCH * PB_ASPECT_H_OVER_W)});
+  vec2 furG = vec2(fract(vFurUv.x) * ${f(FUR_STRANDS_PER_STITCH)}, fiberCellV(vFurUv.y) * ${f(FUR_STRANDS_PER_STITCH * PB_ASPECT_H_OVER_W)});
   ivec2 furC = ivec2(floor(furG));
   uint furH0 = fiberHash((uint(vSeed) << 20u) | (uint(furC.y & 1023) << 10u) | uint(furC.x & 1023));
   uint furH1 = fiberHash(furH0);

@@ -64,12 +64,14 @@ export const RIM_MAX_BEND_COS = Math.cos((135 * Math.PI) / 180);
  * distinguía al borde (sus vértices son los únicos con v > 1), ahora sin ambigüedad: v > 1 + `RIM_UV_GUARD`.
  *
  * - `RIM_UV_GUARD`: fracción del alto del punto que separa el punto del borde en el atlas (la guarda que lee el parallax
- *   cuando se pasa del tope del punto; tiene que ser mayor que `PARALLAX_MAX_OFFSET`).
+ *   cuando se pasa del tope del punto). 0,25 (64 filas a 256 px; QA de R4: con 32 filas, el corrimiento máximo del
+ *   parallax, 30,7 filas, dejaba 1,3 de margen y en el mip 2 la muestra ya mezclaba un 18 % del borde). Con 64 sobran
+ *   33 filas: más de 8 texeles del mip 2 y 4 del mip 3. Los límites de zona quedan en 256, 320, 384 y 448: múltiplos de 32.
  * - `RIM_UV_SPAN`: alto del tramo del borde en el atlas, en altos del punto (a 256 px, 64 filas para todo el perímetro).
  * - `RIM_UV_EDGE`: media fila del tramo (a 256 px), para que s = 0 y s = 1 caigan en el centro de la primera y la última
  *   fila (que son la misma) y el filtro no mezcle el borde con la guarda.
  */
-export const RIM_UV_GUARD = 0.125;
+export const RIM_UV_GUARD = 0.25;
 export const RIM_UV_SPAN = 0.25;
 export const RIM_UV_EDGE = 1 / 128;
 

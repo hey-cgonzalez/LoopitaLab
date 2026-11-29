@@ -19,6 +19,10 @@ import { buildPartMesh, buildScene, colorizePartMesh, RIM_UV_EDGE, RIM_UV_GUARD,
 import { meshLayoutOf } from "../src/mesh.ts";
 import {
   ATLAS_V_SCALE,
+  CELL_V_GLSL,
+  RIM_CELL_V_SCALE,
+  RIM_CELL_V_THRESHOLD,
+  cellV,
   FUR_MIN_HALO,
   FUR_PROGRAM_CACHE_KEY,
   FUR_SHELLS_MAX,
@@ -246,6 +250,44 @@ describe("R4: destellos de lurex", () => {
     assert.ok(SPARKLE_GLSL.includes(`iv * ${SPARKLE_CELLS_U} + iu`));
     assert.deepEqual(sparkleCellOf(0, 0), [0, 0]);
     assert.deepEqual(sparkleCellOf(1.999, 2.999), [SPARKLE_CELLS_U - 1, SPARKLE_CELLS_V - 1]);
+  });
+});
+
+describe("QA R4: celdas del borde con la forma de las del punto", () => {
+  it("en el borde, una vuelta de celdas mide un alto de punto alrededor del tubo (no 7,7)", () => {
+    // Largo físico (en anchos) por unidad de v de celda: en el punto, h/w; en el borde, perímetro / (escala × tramo de v).
+    const perRimV = RIM_PERIMETER_WIDTHS / (RIM_UV_SPAN * (1 - 2 * RIM_UV_EDGE));
+    assert.ok(Math.abs(perRimV / RIM_CELL_V_SCALE - PB_ASPECT_H_OVER_W) < 1e-9);
+    assert.ok(RIM_CELL_V_SCALE > 7 && RIM_CELL_V_SCALE < 8.5, `${RIM_CELL_V_SCALE}`);
+    // En el punto no cambia; en el borde arranca en 0 (s = 0) y crece a la escala del punto.
+    forAll(
+      "QA-R4-celdas-borde",
+      (r) => ({ v: r.next(), s: r.next(), ds: 0.001 + r.next() * 0.01 }),
+      ({ v, s, ds }) => {
+        assert.equal(cellV(v), v - Math.floor(v));
+        const a = rimUvV(s);
+        const b = rimUvV(Math.min(1, s + ds));
+        assert.ok(a > RIM_CELL_V_THRESHOLD && cellV(a) >= 0 && cellV(a) < 1);
+        // Avanzar ds del perímetro avanza (ds × perímetro) / (h/w) en altos de punto (módulo 1).
+        const physical = ((Math.min(1, s + ds) - s) * RIM_PERIMETER_WIDTHS) / PB_ASPECT_H_OVER_W;
+        const got = (cellV(b) - cellV(a) + 1) % 1;
+        assert.ok(Math.abs(got - (physical % 1)) < 1e-6, `${got} contra ${physical}`);
+      },
+    );
+    assert.ok(Math.abs(cellV(rimUvV(0))) < 1e-9);
+  });
+
+  it("el sombreador del material y el del pelaje usan la misma v de celdas", () => {
+    assert.ok(CELL_V_GLSL.includes(`#define RIM_CELL_V_SCALE ${RIM_CELL_V_SCALE.toFixed(6)}`));
+    const lib = THREE.ShaderLib.physical;
+    const sh = () => ({ uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader }) as unknown as THREE.WebGLProgramParametersWithUniforms;
+    const a = sh();
+    createFiberMaterial(createYarnTable(), "relief", createStitchNormalMap(8), createStitchFieldMap(8)).onBeforeCompile(a, {} as THREE.WebGLRenderer);
+    assert.ok(a.fragmentShader.includes("fiberCellV(vStitchV) * float(SPARKLE_CELLS_V)"));
+    const b = sh();
+    createFurMaterial(createYarnTable(), 0.1).onBeforeCompile(b, {} as THREE.WebGLRenderer);
+    assert.ok(b.fragmentShader.includes("fiberCellV(vFurUv.y)"));
+    assert.ok(b.fragmentShader.includes(CELL_V_GLSL));
   });
 });
 

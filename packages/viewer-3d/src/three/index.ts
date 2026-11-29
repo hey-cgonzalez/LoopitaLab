@@ -79,6 +79,8 @@ export {
   STITCH_SEED_ROUGHNESS,
   STITCH_SEED_TONE,
   // Material y halo (R4). Valor inicial; validar con fotos (docs/referencia-pb-3d.md §5).
+  FIBER_HALO_BASE_LIGHTEN,
+  FIBER_HALO_CAVITY_FILL,
   FIBER_HIGHLIGHTS_ENABLED,
   FIBER_STRAND_EXPONENT,
   FIBER_STRAND_SPECULAR,
@@ -99,6 +101,8 @@ export {
   SPARKLE_CELLS_U,
   SPARKLE_CELLS_V,
   SPARKLE_DENSITY,
+  SPARKLE_FADE_FAR,
+  SPARKLE_FADE_NEAR,
   SPARKLE_INTENSITY,
   SPARKLE_RADIUS,
   SPARKLE_SHARPNESS,
@@ -166,7 +170,21 @@ export {
   type ViewerMode,
   type ViewerPolicy,
 } from "./policy.ts";
-export { SPARKLE_GLSL, SPARKLE_SALT, sparkleCell, sparkleCellOf, sparkleDensity, sparkleHash, unitOf, type SparkleCell } from "./sparkle.ts";
+export {
+  CELL_V_GLSL,
+  RIM_CELL_V0,
+  RIM_CELL_V_SCALE,
+  RIM_CELL_V_THRESHOLD,
+  SPARKLE_GLSL,
+  SPARKLE_SALT,
+  cellV,
+  sparkleCell,
+  sparkleCellOf,
+  sparkleDensity,
+  sparkleHash,
+  unitOf,
+  type SparkleCell,
+} from "./sparkle.ts";
 export {
   createThreeRenderer,
   type AmigurumiRenderer,

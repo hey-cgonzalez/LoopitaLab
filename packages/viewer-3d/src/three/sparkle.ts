@@ -9,7 +9,9 @@
  * 2³²), y la parte fraccionaria toma los 24 bits altos (exactos en `float`): la versión en TypeScript es la referencia de
  * las pruebas. Con `metallic = 0` (fibra sin metalizado o aspecto neutro) no hay ninguna chispa.
  */
-import { SPARKLE_CELLS_U, SPARKLE_CELLS_V, SPARKLE_DENSITY, SPARKLE_TILT } from "./constants.ts";
+import { RIM_UV_EDGE, RIM_UV_GUARD, RIM_UV_SPAN } from "../rim.ts";
+import { PB_ASPECT_H_OVER_W, SPARKLE_CELLS_U, SPARKLE_CELLS_V, SPARKLE_DENSITY, SPARKLE_TILT } from "./constants.ts";
+import { RIM_PERIMETER_WIDTHS } from "./stitch-field.ts";
 
 /** Hash entero de 32 bits ("lowbias32", de Chris Wellons): mezcla con desplazamientos y dos multiplicaciones. */
 export function sparkleHash(x: number): number {
@@ -93,3 +95,33 @@ vec4 fiberSparkle(uint seed, int iu, int iv, float density, out float fiberActiv
   uint h3 = fiberHash(h2);
   return vec4(0.2 + 0.6 * fiberUnit(h1), 0.2 + 0.6 * fiberUnit(h2), (2.0 * float(h3 >> 16u) / 65536.0 - 1.0) * SPARKLE_TILT, (2.0 * float(h3 & 65535u) / 65536.0 - 1.0) * SPARKLE_TILT);
 }`;
+
+// ---------------------------------------------------------------- v de las celdas en el borde (QA de R4)
+
+/** Primer valor de v del borde en la malla (s = 0): `rimUvV(0)`. */
+export const RIM_CELL_V0 = 1 + RIM_UV_GUARD + RIM_UV_SPAN * RIM_UV_EDGE;
+/** Umbral de v desde el que un fragmento es del borde (la mitad de la guarda; los puntos tienen v ≤ 1). */
+export const RIM_CELL_V_THRESHOLD = 1 + RIM_UV_GUARD / 2;
+/**
+ * Cuántos "altos de punto" de celdas recorre una unidad de v en el borde. En el punto, una unidad de v es un alto de
+ * punto (h/w anchos). En el borde, la v recorre todo el perímetro (`RIM_PERIMETER_WIDTHS` anchos) en
+ * `RIM_UV_SPAN × (1 − 2 RIM_UV_EDGE)`, así que una unidad de v son ≈ 7,7 altos de punto. Sin esta escala, las chispas y
+ * los pelos del borde quedaban estirados ≈ 7,7 veces alrededor del tubo.
+ */
+export const RIM_CELL_V_SCALE = RIM_PERIMETER_WIDTHS / (PB_ASPECT_H_OVER_W * RIM_UV_SPAN * (1 - 2 * RIM_UV_EDGE));
+
+/**
+ * v de las celdas (chispas y pelos) para la v de la malla, en [0, 1): en el punto, `fract(v)`; en el borde, la fracción
+ * del perímetro llevada a altos de punto, así una celda mide lo mismo en el punto y en el tubo. El sombreador usa la
+ * misma regla (`CELL_V_GLSL`). Pura.
+ */
+export function cellV(v: number): number {
+  const x = v > RIM_CELL_V_THRESHOLD ? (v - RIM_CELL_V0) * RIM_CELL_V_SCALE : v;
+  return x - Math.floor(x);
+}
+
+/** GLSL de `cellV` (necesita `RIM_CELL_V0`, `RIM_CELL_V_THRESHOLD` y `RIM_CELL_V_SCALE` como `#define`). */
+export const CELL_V_GLSL = `#define RIM_CELL_V0 ${RIM_CELL_V0.toFixed(6)}
+#define RIM_CELL_V_THRESHOLD ${RIM_CELL_V_THRESHOLD.toFixed(6)}
+#define RIM_CELL_V_SCALE ${RIM_CELL_V_SCALE.toFixed(6)}
+float fiberCellV(float v) { return fract(v > RIM_CELL_V_THRESHOLD ? (v - RIM_CELL_V0) * RIM_CELL_V_SCALE : v); }`;
