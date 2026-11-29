@@ -19,6 +19,7 @@ import { meshLayoutOf, reusedRoundsOf } from "../src/mesh.ts";
 import { rimSectionCrossings, rimWorstCos } from "./support/rim.ts";
 import { METRICS, allFinite, assertMeshEqual, assertMeshPrefix, drawnCenter, fixtureAPart, fixtureBPart, forAll, genMetrics, profileOf, readPart, referenceScene, rng, roundPieceText, withYarns, type Rng } from "./support/fixtures.ts";
 import { flippedFraction, genPiece, qaFingerprints, sphereText } from "./support/qa-r5.ts";
+import { sideSnoutText } from "./support/fixtures.ts";
 
 const YARNS = ["A", "B", "C"];
 const meshOf = (part: Part, profile: PartProfile, opts: Parameters<typeof buildPartMesh>[3] = {}): PartMesh => buildPartMesh(part, YARNS, profile, opts);
@@ -222,7 +223,7 @@ describe("QA R5: elegibilidad, casos borde", () => {
 // ------------------------------------------------------------------ contratos
 
 describe("QA R5: contratos", () => {
-  it("G7 con asimetría (sin relleno): el prefijo con limit es exacto; con 'auto' y limit a medias, igual a 'off'", () => {
+  it("G7 (sin relleno, sin asimetría): el prefijo con limit es exacto; con 'auto' y limit a medias, igual a 'off'", () => {
     forAll("QA R5 G7", (r) => ({ part: genPiece(r), metrics: genMetrics(r), a: r.int(0, 60), b: r.int(0, 100) }), ({ part, metrics, a, b }) => {
       const profile = profileOf(part, metrics);
       const full = meshOf(part, profile);
@@ -231,7 +232,7 @@ describe("QA R5: contratos", () => {
       if (meshLayoutOf(partial).stitchVertexCount === meshLayoutOf(full).stitchVertexCount) return;
       assertMeshPrefix(partial, full, "G7");
       assertMeshEqual(meshOf(part, profile, { limit, stuffing: "auto" }), partial, "limit a medias: auto = off");
-      // La forma (centros) con limit es la de la pieza completa: la asimetría se calcula con las vueltas enteras.
+      // Sin relleno no hay asimetría: los centros quedan en el eje en las dos.
       assert.deepEqual(partial.shape!.cx, full.shape!.cx);
       assert.deepEqual(partial.shape!.cy, full.shape!.cy);
     });
@@ -272,7 +273,9 @@ describe("QA R5: contratos", () => {
       if (old.shape!.stuffing === "inflated" || reused.shape!.stuffing === "inflated") assert.equal(reusedRoundsOf(reused), 0);
     });
     assert.ok(reusedSome > 10, `reuse tiene que actuar en algunos casos (${reusedSome})`);
-    assert.ok(asymPairs > 30, `con asimetría (${asymPairs})`);
+    // Desde la revisión de experto-tejido la asimetría solo existe con relleno, y entonces `reuse` no se aplica: quedan pocos
+    // pares asimétricos (todos inflados), pero la propiedad sigue cubriéndolos.
+    assert.ok(asymPairs > 0, `con asimetría (${asymPairs})`);
   });
 
   it("barrido de validez con relleno: sin NaN, normales unitarias, bounds = caja de las posiciones; tasas de caras invertidas, degenerados y borde", (t) => {
@@ -333,7 +336,9 @@ describe("QA R5: contratos", () => {
     assert.ok(inflated > 100, `elegibles infladas ${inflated}`);
     assert.equal(rimBadNew, 0, "el borde inflado no tiene caras al revés que sin relleno no tenga");
     assert.equal(rimCrossNew, 0, "el borde inflado no tiene secciones cruzadas que sin relleno no tenga");
-    assert.ok(maxFlipDelta <= 0.01, `área invertida nueva hasta ${maxFlipDelta}`);
+    // Con INFLATE_MERIDIAN_STRETCH = 1,03 (revisión de experto-tejido) el peor caso medido sube de 1 % a 3,04 % del área
+    // (SEED 1, 42 y por omisión), en piezas con disminuciones bruscas (25 → 13) o de base 3 o 4 (límite conocido R5-10).
+    assert.ok(maxFlipDelta <= 0.05, `área invertida nueva hasta ${maxFlipDelta}`);
   });
 
   it("anclas sobre piezas al azar infladas y asimétricas: mismo ángulo visto desde el centro del anillo y a lo más la flecha del tope", () => {
@@ -399,8 +404,9 @@ describe("QA R5: contratos", () => {
     );
   });
 
-  it("attach 'end' de una hija asimétrica sin relleno (hocico abierto): el centro corrido de su último anillo cae en el ancla", () => {
-    const snout = readPart(text([...head(6), "V2: aum x6 (12)", "V3: aum x6, pb 6 (18)", "V4: [pb, aum] x6, pb 6 (24)", "V5-7: 24 pb (24)"]), "hocico");
+  it("attach 'end' de una hija asimétrica e inflada (hocico cerrado con los aumentos de un lado): el centro corrido de su último anillo cae en el ancla; sin relleno, en el eje", () => {
+    // Revisión de experto-tejido (R5): la asimetría solo existe con relleno.
+    const snout = readPart(sideSnoutText(), "hocico");
     const pattern = withYarns([fixtureAPart(), snout], {
       layout: {
         placements: [
@@ -413,8 +419,9 @@ describe("QA R5: contratos", () => {
       const s = buildScene({ pattern, metrics: () => METRICS, stuffing: { mode } });
       const host = s.instances.find((i) => i.partId === "cuerpo")!;
       const child = s.instances.find((i) => i.partId === "hocico")!;
-      assert.equal(child.mesh.shape!.stuffing, "open-end");
-      assert.ok(maxOffset(child.mesh) > 0.05, "el hocico es asimétrico");
+      assert.equal(child.mesh.shape!.stuffing, mode === "auto" ? "inflated" : "off");
+      if (mode === "auto") assert.ok(maxOffset(child.mesh) > 0.05, "el hocico inflado es asimétrico");
+      else assert.equal(maxOffset(child.mesh), 0, "sin relleno no hay asimetría");
       const sh = child.mesh.shape!;
       const J = sh.z.length - 1;
       const m = child.matrix;
@@ -456,43 +463,24 @@ describe("QA R5: asimetría", () => {
     assert.equal(pieces, 2 * 6 * 11 * 2 * 3);
   });
 
-  it("esfera típica 6 → 36 con «aum x6» agrupado al inicio de las V3 a V6: se ladea hacia los aumentos; cifras informadas", (t) => {
+  it("esfera típica 6 → 36 con «aum x6, N pb» agrupado al inicio de las V3 a V6 (y el cierre espejado): «todos juntos al inicio» cuentan como repartidos, corrimiento 0 inflada", (t) => {
+    // Revisión de experto-tejido (R5, regla 1c): k cambios contiguos al inicio con k ≥ N/3 (N = puntos escritos) son la
+    // forma abreviada de una vuelta pareja; las que quedan (V5, V6 y las dos primeras del cierre) no llegan a una racha de 3.
     const report: string[] = [];
-    for (const [label, joined, closedPiece] of [
-      ["espiral, cerrada", false, true],
-      ["unida, cerrada", true, true],
-      ["espiral, abierta (solo aumentos y meseta)", false, false],
+    for (const [label, joined] of [
+      ["espiral", false],
+      ["unida", true],
     ] as const) {
-      const part = readPart(sphereText(true, { joined, closed: closedPiece }), "e");
-      const profile = profileOf(part) as Extract<PartProfile, { kind: "revolution" }>;
-      const m = meshOf(part, profile);
-      const sh = m.shape!;
-      const J = sh.cx.length - 1;
-      const o = maxOffset(m);
-      const fin = Math.hypot(sh.cx[J]!, sh.cy[J]!);
-      const R = profile.maxDiameterCm / 2;
-      const lean = (Math.atan2(fin, profile.heightCm) * 180) / Math.PI;
-      report.push(`${label}: corrimiento máximo ${o.toFixed(3)} cm (${((100 * o) / R).toFixed(1)} % del radio de ${R.toFixed(2)} cm), final ${fin.toFixed(3)} cm, inclinación eje base-tope ${lean.toFixed(1)}° (alto ${profile.heightCm.toFixed(2)} cm)`);
-      // Se corre, cada paso respeta el tope por vuelta y la V2 ("aum x6", parejo) no corre.
-      assert.ok(o > 0.1);
-      assert.equal(Math.hypot(sh.cx[2]!, sh.cy[2]!), 0, "la V2 (aum x6) es pareja");
-      for (let j = 1; j <= J; j++) assert.ok(Math.hypot(sh.cx[j]! - sh.cx[j - 1]!, sh.cy[j]! - sh.cy[j - 1]!) <= ASYM_MAX_STEP_RATIO * profile.rings[j]!.heightCm + 1e-12, `paso del anillo ${j}`);
-      // Hacia los aumentos de la V3: el ángulo medio de sus topes visto desde el centro del anillo.
-      const { left, right } = topsOf(m);
-      let x = 0;
-      let y = 0;
-      for (let s = m.roundStart[2]!; s < m.roundStart[2]! + 12; s++) {
-        const px = (m.positions[left[s]! * 3]! + m.positions[right[s]! * 3]!) / 2 - sh.cx[2]!;
-        const py = (m.positions[left[s]! * 3 + 1]! + m.positions[right[s]! * 3 + 1]!) / 2 - sh.cy[2]!;
-        const l = Math.hypot(px, py);
-        x += px / l;
-        y += py / l;
-      }
-      const d = [sh.cx[3]! - sh.cx[2]!, sh.cy[3]! - sh.cy[2]!];
-      assert.ok((d[0]! * x + d[1]! * y) / (Math.hypot(d[0]!, d[1]!) * Math.hypot(x, y)) > 0.9, "hacia los aumentos");
+      const part = readPart(sphereText(true, { joined }), "e");
+      const m = meshOf(part, profileOf(part), { stuffing: "auto" });
+      assert.equal(m.shape!.stuffing, "inflated", label);
+      assert.equal(maxOffset(m), 0, label);
+      report.push(`${label}: corrimiento ${maxOffset(m)} cm`);
     }
-    // La misma esfera con los aumentos repartidos: 0.
-    assert.equal(maxOffset(meshOf(readPart(sphereText(false)), profileOf(readPart(sphereText(false))))), 0);
+    // La abierta no se infla: sin relleno no hay asimetría.
+    const open = readPart(sphereText(true, { closed: false }), "e");
+    assert.equal(maxOffset(meshOf(open, profileOf(open), { stuffing: "auto" })), 0);
+    assert.equal(maxOffset(meshOf(readPart(sphereText(false)), profileOf(readPart(sphereText(false))), { stuffing: "auto" })), 0);
     for (const line of report) t.diagnostic(line);
   });
 

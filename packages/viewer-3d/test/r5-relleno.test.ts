@@ -8,14 +8,15 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { concreteRounds, partDimensions, type Item, type Part, type PartProfile, type WrittenPattern } from "@loopitalab/pattern-core";
+import { concreteRounds, expandRound, partDimensions, type Item, type Part, type PartProfile, type WrittenPattern } from "@loopitalab/pattern-core";
 import { ASYM_MAX_STEP_RATIO, INFLATE_ITERATIONS, INFLATE_MAX_RADIAL_GAIN, STUFFING_CLOSED_MAX_STITCHES, buildPartMesh, buildScene, colorizePartMesh, stuffingEligibility, surfaceFrame, type PartMesh } from "../src/index.ts";
 import { ringCenters } from "../src/asymmetry.ts";
 import { revolutionGeometry, ringsGeometry } from "../src/geometry.ts";
 import { inflateRings } from "../src/inflate.ts";
 import { reusedRoundsOf } from "../src/mesh.ts";
 import { rimSectionCrossings, rimWorstCos } from "./support/rim.ts";
-import { METRICS, allFinite, assertMeshEqual, assertMeshPrefix, drawnCenter, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, referenceScene, roundPieceText, withYarns, type Rng } from "./support/fixtures.ts";
+import { sphereText } from "./support/qa-r5.ts";
+import { METRICS, allFinite, assertMeshEqual, assertMeshPrefix, drawnCenter, fixtureAPart, fixtureBGroupedPart, fixtureBPart, sideSnoutText, forAll, genMetrics, genSavable, profileOf, readPart, referenceScene, roundPieceText, withYarns, type Rng } from "./support/fixtures.ts";
 
 const YARNS = ["A", "B", "C"];
 
@@ -211,13 +212,30 @@ describe("R5-S2: sin relleno y sin asimetría, los mismos bits que antes de R5",
     for (let k = 0; k < s.instances.length; k++) assertMeshEqual(off.instances[k]!.mesh, s.instances[k]!.mesh, s.instances[k]!.partId);
   });
 
-  it("el fixture B sí cambia: sus aumentos van todos al inicio de cada vuelta («aum x5, 8 pb») y la asimetría lo corre (desviación del ADR)", () => {
-    const b = fixtureBPart();
-    const m = buildPartMesh(b, YARNS, profileOf(b));
-    assert.notEqual(fingerprint(m), "cb19278e64863b32");
-    let maxO = 0;
-    for (let j = 0; j < m.shape!.cx.length; j++) maxO = Math.max(maxO, Math.hypot(m.shape!.cx[j]!, m.shape!.cy[j]!));
-    assert.ok(maxO > 0);
+  it("sin relleno, todo patrón da los bits de 3bcc59f: fixture B de los casos de dominio (agrupado) y el repartido, esferas agrupadas y un hocico de un lado", () => {
+    // Huellas registradas con el código de `main` en 3bcc59f: la asimetría solo existe en una pieza inflada.
+    const cases: Array<[string, Part, string]> = [
+      ["fixture B agrupado (casos de dominio)", fixtureBGroupedPart(), "cb19278e64863b32"],
+      ["fixture B repartido", fixtureBPart(), "7a534209503d267e"],
+      ["esfera agrupada, espiral", readPart(sphereText(true), "e"), "0f90b7d08cc30472"],
+      ["esfera agrupada, unida", readPart(sphereText(true, { joined: true }), "e"), "d2a9b78a92086ac3"],
+      ["hocico de un lado, cerrado", readPart(sideSnoutText(), "h"), "0a489a08efd2bb3c"],
+    ];
+    for (const [label, part, hash] of cases) {
+      const m = buildPartMesh(part, YARNS, profileOf(part));
+      assert.equal(fingerprint(m), hash, label);
+      assert.equal(fingerprint(buildPartMesh(part, YARNS, profileOf(part), { stuffing: "off" })), hash, `${label} ("off")`);
+      assert.ok(m.shape!.cx.every((x) => x === 0) && m.shape!.cy.every((x) => x === 0), `${label}: sin corrimiento`);
+    }
+  });
+
+  it("piezas al azar sin relleno: centros en el eje y la malla de 'off' es la de la API por omisión", () => {
+    forAll("R5-S2 off", (r) => ({ part: genClosedPiece(r), metrics: genMetrics(r) }), ({ part, metrics }) => {
+      const profile = profileOf(part, metrics);
+      const m = meshOf(part, profile, { stuffing: "off" });
+      assert.ok(m.shape!.cx.every((x) => x === 0) && m.shape!.cy.every((x) => x === 0));
+      assertMeshEqual(m, meshOf(part, profile));
+    });
   });
 });
 
@@ -517,98 +535,136 @@ function topsOf(m: PartMesh): { left: Int32Array; right: Int32Array } {
 
 // ------------------------------------------------------------------ R5-S10
 
-describe("R5-S10: asimetría por aumentos de un lado", () => {
-  const head = ["Parte: H", "Inicio: AM", "Construcción: espiral", "Lana: A", "V1: 6 pb en AM (6)", "V2: aum x6 (12)", "V3: [pb, aum] x6 (18)"];
-  const centersOf = (text: string) => {
+describe("R5-S10: asimetría por aumentos de un lado (solo con relleno, concentrada y sostenida)", () => {
+  const inflatedOf = (text: string) => {
     const part = readPart(text);
-    const m = meshOf(part, profileOf(part));
+    const m = meshOf(part, profileOf(part), { stuffing: "auto" });
+    assert.equal(m.shape!.stuffing, "inflated");
     return { part, m, sh: m.shape! };
   };
-  /** Ángulo medio (vector) de los topes de los aumentos de la vuelta `c`, como los dibuja la malla. */
-  const incDirection = (m: PartMesh, c: number): [number, number] => {
+  const offsetOf = (sh: { cx: Float64Array; cy: Float64Array }, j: number) => Math.hypot(sh.cx[j]!, sh.cy[j]!);
+  /** Dirección media de los topes de los 6 puntos de aumento (3 `aum`) de la vuelta `c`, vista desde el centro del anillo. */
+  const incDirection = (m: PartMesh, c: number, first: number): [number, number] => {
     const { left, right } = topsOf(m);
     const [cx, cy] = [m.shape!.cx[c + 1]!, m.shape!.cy[c + 1]!];
     let x = 0;
     let y = 0;
-    // Los aumentos son los puntos de la vuelta cuya base es la misma que la del vecino: se toman los primeros 12 topes (aum x6).
-    for (let s = m.roundStart[c]!; s < m.roundStart[c]! + 12; s++) {
-      const v = (left[s]! + right[s]!) / 2;
-      void v;
-      const pa = [m.positions[left[s]! * 3]! - cx, m.positions[left[s]! * 3 + 1]! - cy];
-      const pb = [m.positions[right[s]! * 3]! - cx, m.positions[right[s]! * 3 + 1]! - cy];
-      const [ux, uy] = unit(pa[0]! + pb[0]!, pa[1]! + pb[1]!);
+    for (let s = m.roundStart[c]! + first; s < m.roundStart[c]! + first + 6; s++) {
+      const [ux, uy] = unit(m.positions[left[s]! * 3]! + m.positions[right[s]! * 3]! - 2 * cx, m.positions[left[s]! * 3 + 1]! + m.positions[right[s]! * 3 + 1]! - 2 * cy);
       x += ux;
       y += uy;
     }
     return unit(x, y);
   };
 
-  it("aumentos repartidos de forma pareja: corrimientos 0 exacto (fixture A, piezas del escenario)", () => {
-    for (const part of [fixtureAPart(), ...referenceScene().parts]) {
-      const m = meshOf(part, profileOf(part));
+  it("sin relleno no hay corrimiento, ni siquiera con aumentos de un lado", () => {
+    const part = readPart(sideSnoutText());
+    for (const opts of [{}, { stuffing: "off" as const }]) {
+      const sh = meshOf(part, profileOf(part), opts).shape!;
+      assert.ok(sh.cx.every((x) => x === 0) && sh.cy.every((x) => x === 0));
+    }
+  });
+
+  it("aumentos repartidos de forma pareja, inflados: corrimientos 0 exacto (fixtures A y B y piezas del escenario)", () => {
+    for (const part of [fixtureAPart(), fixtureBPart(), ...referenceScene().parts]) {
+      const m = meshOf(part, profileOf(part), { stuffing: "auto" });
+      assert.equal(m.shape!.stuffing, "inflated", part.id);
       assert.ok(m.shape!.cx.every((x) => x === 0) && m.shape!.cy.every((x) => x === 0), part.id);
     }
   });
 
-  it("«aum x6, 12 pb» corre el centro hacia los aumentos (producto escalar > 0,9) y la vuelta espejada, hacia el otro lado", () => {
-    const a = centersOf([...head, "V4: aum x6, 12 pb (24)", "V5-8: 24 pb (24)"].join("\n"));
-    const b = centersOf([...head, "V4: 12 pb, aum x6 (24)", "V5-8: 24 pb (24)"].join("\n"));
-    const shiftA = unit(a.sh.cx[4]! - a.sh.cx[3]!, a.sh.cy[4]! - a.sh.cy[3]!);
-    assert.ok(Math.hypot(a.sh.cx[4]!, a.sh.cy[4]!) > 0, "se corre");
-    const dirA = incDirection(a.m, 3);
-    assert.ok(shiftA[0] * dirA[0] + shiftA[1] * dirA[1] > 0.9, `producto ${shiftA[0] * dirA[0] + shiftA[1] * dirA[1]}`);
-    // Espejada: los aumentos al final; el corrimiento apunta a sus topes y queda del lado opuesto.
-    const shiftB = unit(b.sh.cx[4]! - b.sh.cx[3]!, b.sh.cy[4]! - b.sh.cy[3]!);
-    const { left, right } = topsOf(b.m);
-    let x = 0;
-    let y = 0;
-    for (let s = b.m.roundStart[3]! + 12; s < b.m.roundStart[4]!; s++) {
-      const [ux, uy] = unit(b.m.positions[left[s]! * 3]! + b.m.positions[right[s]! * 3]! - 2 * b.sh.cx[4]!, b.m.positions[left[s]! * 3 + 1]! + b.m.positions[right[s]! * 3 + 1]! - 2 * b.sh.cy[4]!);
-      x += ux;
-      y += uy;
+  it("«todos juntos al inicio» cuentan como repartidos: fixture B de los casos de dominio y esfera 6 → 36 con «aum x6, N pb», espiral y unida: corrimiento 0", () => {
+    for (const [label, part] of [
+      ["esfera agrupada, espiral", readPart(sphereText(true), "e")],
+      ["esfera agrupada, unida", readPart(sphereText(true, { joined: true }), "e")],
+    ] as const) {
+      const m = meshOf(part, profileOf(part), { stuffing: "auto" });
+      assert.equal(m.shape!.stuffing, "inflated", label);
+      assert.ok(m.shape!.cx.every((x) => x === 0) && m.shape!.cy.every((x) => x === 0), label);
     }
-    const dirB = unit(x, y);
-    assert.ok(shiftB[0] * dirB[0] + shiftB[1] * dirB[1] > 0.9, `espejada: producto ${shiftB[0] * dirB[0] + shiftB[1] * dirB[1]}`);
-    assert.ok(shiftA[0] * shiftB[0] + shiftA[1] * shiftB[1] < -0.5, "la espejada se corre hacia el otro lado");
-    // Tope por vuelta y las vueltas sin aumentos no corren más.
-    const step = Math.hypot(a.sh.cx[4]! - a.sh.cx[3]!, a.sh.cy[4]! - a.sh.cy[3]!);
-    assert.ok(step <= ASYM_MAX_STEP_RATIO * METRICS.roundHeightCm + 1e-12);
-    for (let j = 5; j < a.sh.cx.length; j++) assert.equal(a.sh.cx[j], a.sh.cx[4]);
   });
 
-  it("causal: editar la vuelta k no cambia los centros de los anillos ≤ k (también con limit); con un desajuste, el centro se congela", () => {
-    forAll("R5-S10 causal", (r) => ({ part: genClosedPiece(r), k: r.int(1, 30), metrics: genMetrics(r), d: r.int(1, 5) }), ({ part, k, metrics, d }) => {
+  it("el fixture B de los casos de dominio («aum x5, 13 pb»: menos de un tercio de la vuelta, al inicio) sí se ladea inflado; por eso el fixture B del 3D es el repartido", (t) => {
+    const m = meshOf(fixtureBGroupedPart(), profileOf(fixtureBGroupedPart()), { stuffing: "auto" });
+    let o = 0;
+    for (let j = 0; j < m.shape!.cx.length; j++) o = Math.max(o, offsetOf(m.shape!, j));
+    t.diagnostic(`fixture B agrupado, inflado: corrimiento máximo ${o.toFixed(3)} cm`);
+    assert.ok(o > 0);
+  });
+
+  it("3 aumentos juntos en un lado durante 4 vueltas: corre desde la 3.ª vuelta de la racha, hacia los aumentos; la espejada, al otro lado", (t) => {
+    const a = inflatedOf(sideSnoutText());
+    const b = inflatedOf(sideSnoutText(true));
+    // V3 y V4 (anillos 3 y 4) no corren: la racha recién empieza. V5 y V6 (anillos 5 y 6) sí.
+    for (const { sh } of [a, b]) {
+      assert.equal(offsetOf(sh, 3), 0);
+      assert.equal(offsetOf(sh, 4), 0);
+      assert.ok(offsetOf(sh, 5) > 0 && offsetOf(sh, 6) > offsetOf(sh, 5));
+      for (let j = 7; j < sh.cx.length; j++) assert.equal(sh.cx[j], sh.cx[6], "sin cambios concentrados después, no corre más");
+    }
+    // Hacia los aumentos de la V5 (vuelta concreta 4): sus 6 topes empiezan después de los 5 pb (o de los 10 pb, espejada).
+    const sa = unit(a.sh.cx[5]! - a.sh.cx[4]!, a.sh.cy[5]! - a.sh.cy[4]!);
+    const da = incDirection(a.m, 4, 5);
+    assert.ok(sa[0] * da[0] + sa[1] * da[1] > 0.9, `producto ${sa[0] * da[0] + sa[1] * da[1]}`);
+    const sb = unit(b.sh.cx[5]! - b.sh.cx[4]!, b.sh.cy[5]! - b.sh.cy[4]!);
+    const db = incDirection(b.m, 4, 10);
+    assert.ok(sb[0] * db[0] + sb[1] * db[1] > 0.9, `espejada: producto ${sb[0] * db[0] + sb[1] * db[1]}`);
+    assert.ok(sa[0] * sb[0] + sa[1] * sb[1] < 0, "la espejada se corre hacia el otro lado");
+    for (let j = 1; j < a.sh.cx.length; j++) assert.ok(Math.hypot(a.sh.cx[j]! - a.sh.cx[j - 1]!, a.sh.cy[j]! - a.sh.cy[j - 1]!) <= ASYM_MAX_STEP_RATIO * METRICS.roundHeightCm + 1e-12);
+    t.diagnostic(`hocico de un lado: corrimiento final ${offsetOf(a.sh, a.sh.cx.length - 1).toFixed(3)} cm (radio máximo ${(profileOf(a.part) as Extract<PartProfile, { kind: "revolution" }>).maxDiameterCm / 2} cm)`);
+  });
+
+  it("racha de 2 vueltas, o concentrada en más de media vuelta: no corre", () => {
+    const base = ["Parte: H", "Inicio: AM", "Construcción: espiral", "Lana: A", "V1: 6 pb en AM (6)", "V2: aum x6 (12)"];
+    const close = ["V9: [pb 2, dism] x6 (18)", "V10: [pb, dism] x6 (12)", "V11: dism x6 (6)"];
+    const two = [...base, "V3: pb 3, aum x3, pb 6 (15)", "V4: pb 4, aum x3, pb 8 (18)", "V5: 18 pb (18)", "V6: [pb 2, aum] x6 (24)", "V7-8: 24 pb (24)", ...close].join("\n");
+    assert.ok(inflatedOf(two).sh.cx.every((x) => x === 0), "racha de 2");
+    // 6 aumentos repartidos en dos tercios de la vuelta (arco > 50 %): no es concentrada.
+    const wide = [...base, "V3: [pb, aum] x6 (18)", "V4: [pb 2, aum] x6, pb 0 (24)", "V5-8: 24 pb (24)", ...close].join("\n").replace(", pb 0", "");
+    assert.ok(inflatedOf(wide).sh.cx.every((x) => x === 0), "repartida");
+  });
+
+  it("causal: editar la vuelta k no cambia los centros de los anillos ≤ k; con un desajuste el centro se congela", () => {
+    let checked = 0;
+    forAll("R5-S10 causal", (r) => ({ part: genClosedPiece(r), k: r.int(1, 30), metrics: genMetrics(r), d: r.int(1, 3) }), ({ part, k, metrics, d }) => {
       const R = part.rounds.length;
       const idx = k % R;
       const rounds = part.rounds.map((x) => structuredClone(x));
-      rounds[idx] = { ...rounds[idx]!, items: [{ type: "stitch", stitch: "inc", count: d }, ...rounds[idx]!.items] };
+      // Un cambio que conserva el conteo (la pieza sigue cerrada): d aumentos y d disminuciones más al principio.
+      rounds[idx] = { ...rounds[idx]!, items: [...Array.from({ length: d }, (): Item => ({ type: "stitch", stitch: "inc", count: 1 })), ...Array.from({ length: d }, (): Item => ({ type: "stitch", stitch: "dec", count: 1 })), ...rounds[idx]!.items] };
       const edited: Part = { ...part, rounds };
-      const a = meshOf(part, profileOf(part, metrics)).shape!;
-      const b = meshOf(edited, profileOf(edited, metrics)).shape!;
+      const a = meshOf(part, profileOf(part, metrics), { stuffing: "auto" }).shape!;
+      const b = meshOf(edited, profileOf(edited, metrics), { stuffing: "auto" }).shape!;
+      if (a.stuffing !== "inflated" || b.stuffing !== "inflated") return;
+      checked++;
       const c = concreteRounds(edited).findIndex((x) => x.sourceIndex >= idx);
-      // El anillo c es el de abajo de la vuelta editada: depende solo de las vueltas anteriores.
       for (let j = 0; j <= c; j++) {
         assert.equal(b.cx[j], a.cx[j], `anillo ${j} (vuelta editada ${c})`);
         assert.equal(b.cy[j], a.cy[j]);
       }
     });
-    // Desajuste: desde la vuelta con el error, los centros no cambian.
-    const bad = readPart([...head, "V4: aum x6, 12 pb (24)", "V5: 24 pb (24)", "V6-8: 24 pb (24)"].join("\n"));
-    bad.rounds[4] = { ...bad.rounds[4]!, items: [{ type: "stitch", stitch: "inc", count: 6 }, { type: "stitch", stitch: "sc", count: 20 }] };
-    const sh = meshOf(bad, profileOf(bad)).shape!;
-    for (let j = 6; j < sh.cx.length; j++) {
-      assert.equal(sh.cx[j], sh.cx[5]);
-      assert.equal(sh.cy[j], sh.cy[5]);
-    }
-    assert.ok(Math.hypot(sh.cx[5]!, sh.cy[5]!) > 0, "congelado, no vuelve al eje");
+    void checked;
+    // Desajuste (función pura; una pieza con desajuste no es elegible): desde la vuelta con el error, el centro se congela.
+    const part = readPart(sideSnoutText());
+    const m = meshOf(part, profileOf(part));
+    const plans = concreteRounds(part).map((c) => ({ stitches: expandRound(c.round, c.startYarn).stitches, consumed: c.count.consumed, produced: c.count.produced }));
+    const heights = (profileOf(part) as Extract<PartProfile, { kind: "revolution" }>).rings.map((x) => x.heightCm);
+    const ok = ringCenters(plans, m.ringPhase, true, heights, METRICS.stitchWidthCm)!;
+    plans[5] = { ...plans[5]!, consumed: plans[5]!.consumed + 1 };
+    const frozen = ringCenters(plans, m.ringPhase, true, heights, METRICS.stitchWidthCm)!;
+    for (let j = 0; j <= 5; j++) assert.equal(frozen.cx[j], ok.cx[j]);
+    for (let j = 6; j < frozen.cx.length; j++) assert.equal(frozen.cx[j], frozen.cx[5], "congelado");
+    assert.ok(Math.hypot(frozen.cx[5]!, frozen.cy[5]!) > 0, "congelado, no vuelve al eje");
   });
 
   it("ringCenters: ganancia 0 o ancho de punto inválido, sin corrimiento", () => {
-    const part = readPart([...head, "V4: aum x6, 12 pb (24)"].join("\n"));
+    const part = readPart(sideSnoutText());
     const m = meshOf(part, profileOf(part));
-    const plans = concreteRounds(part).map((c) => ({ stitches: [], consumed: c.count.consumed, produced: c.count.produced }));
-    assert.equal(ringCenters(plans, m.ringPhase, true, [0, 0.4, 0.4, 0.4, 0.4], METRICS.stitchWidthCm, 0), null);
-    assert.equal(ringCenters(plans, m.ringPhase, true, [0, 0.4, 0.4, 0.4, 0.4], NaN), null);
+    const plans = concreteRounds(part).map((c) => ({ stitches: expandRound(c.round, c.startYarn).stitches, consumed: c.count.consumed, produced: c.count.produced }));
+    const heights = (profileOf(part) as Extract<PartProfile, { kind: "revolution" }>).rings.map((x) => x.heightCm);
+    assert.ok(ringCenters(plans, m.ringPhase, true, heights, METRICS.stitchWidthCm));
+    assert.equal(ringCenters(plans, m.ringPhase, true, heights, METRICS.stitchWidthCm, 0), null);
+    assert.equal(ringCenters(plans, m.ringPhase, true, heights, NaN), null);
   });
 });
 

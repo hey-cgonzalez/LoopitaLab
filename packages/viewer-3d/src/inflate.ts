@@ -50,11 +50,10 @@ export const INFLATE_HOOP_STRETCH = 1.04;
 /** Cuánto puede cerrarse. Supuesto, validar con fotos (referencia-pb-3d §5, preguntas 10, 11 y 12). */
 export const INFLATE_HOOP_MIN = 0.98;
 /**
- * Estiramiento del meridiano entre dos anillos. **1,045 y no el 1,06 del ADR**: con 1,06 el fixture A crecía un 24 %
- * de alto, fuera del ± 15 % de R5-S5 (las tapas planas se abomban `√(M² − H²)` del radio). Supuesto, validar con fotos
- * (referencia-pb-3d §5, preguntas 11 y 12).
+ * Estiramiento del meridiano entre dos anillos. **1,03 y no el 1,06 del ADR** (revisión de `experto-tejido` de R5):
+ * objetivo de +5 % a +8 % de alto en el fixture A. Supuesto, validar con fotos (referencia-pb-3d §5, preguntas 11 y 12).
  */
-export const INFLATE_MERIDIAN_STRETCH = 1.045;
+export const INFLATE_MERIDIAN_STRETCH = 1.03;
 /** Supuesto, validar con fotos (referencia-pb-3d §5, preguntas 11 y 12). */
 export const INFLATE_MERIDIAN_MIN = 0.97;
 /** Comprobación final: ningún anillo se aleja de su radio más que esto por el radio máximo. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 10). */

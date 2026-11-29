@@ -4,7 +4,7 @@
  */
 export { buildPartMesh, colorizePartMesh, seedSalt, shapeSignature, stitchSeed } from "./mesh.ts";
 export { surfaceFrame } from "./frame.ts";
-export { ASYM_GAIN, ASYM_MAX_STEP_RATIO, ASYM_MIN_EXCESS } from "./asymmetry.ts";
+export { ASYM_GAIN, ASYM_GROUPED_START_FRACTION, ASYM_MAX_ARC_FRACTION, ASYM_MAX_STEP_RATIO, ASYM_MIN_EXCESS, ASYM_MIN_STREAK } from "./asymmetry.ts";
 export {
   INFLATE_CONSTRAINT_PASSES,
   INFLATE_CONSTRAINT_TOLERANCE,

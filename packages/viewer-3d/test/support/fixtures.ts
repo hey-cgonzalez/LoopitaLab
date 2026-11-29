@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { parsePart, partProfile, shapeMetrics, validatePattern, type Part, type PartProfile, type ShapeMetrics, type WrittenPattern } from "@loopitalab/pattern-core";
-import { FIXTURE_GAUGE, fixtureAPart, fixtureBPart, writtenOf } from "../../../pattern-core/test/support/amigurumi.ts";
+import { FIXTURE_B_COUNTS, FIXTURE_GAUGE, fixtureAPart, fixtureBPart as fixtureBGroupedPart, writtenOf } from "../../../pattern-core/test/support/amigurumi.ts";
 import { yarnA, yarnB, yarnC } from "../../../pattern-core/test/support/fixtures.ts";
 import { forAll, rng, type Rng } from "../../../pattern-core/test/support/property.ts";
 import { genWrittenV2 } from "../../../pattern-core/test/support/written-gen.ts";
@@ -15,7 +15,7 @@ import type { PartMesh } from "../../src/index.ts";
 import { meshLayoutOf } from "../../src/mesh.ts";
 import { finishedRingPoint, invisibleFinish, ringsGeometry } from "../../src/geometry.ts";
 
-export { FIXTURE_GAUGE, fixtureAPart, fixtureBPart, forAll, genWrittenV2, rng, writtenOf, yarnA, yarnB, yarnC, type Rng };
+export { FIXTURE_B_COUNTS, FIXTURE_GAUGE, fixtureAPart, fixtureBGroupedPart, forAll, genWrittenV2, rng, writtenOf, yarnA, yarnB, yarnC, type Rng };
 
 /** Muestra de los fixtures (20 puntos y 24 vueltas en 10 cm), en punto bajo. */
 export const METRICS: ShapeMetrics = shapeMetrics(FIXTURE_GAUGE, { assumed: false, gaugeStitch: "sc" });
@@ -163,4 +163,52 @@ export function drawnCenter(mesh: PartMesh, profile: PartProfile, j: number, f: 
   const finish = complete ? invisibleFinish(g, mesh.ringPhase, profile.rings[R]!.stitches) : null;
   const p = finishedRingPoint(g, mesh.ringPhase, finish, j, f);
   return [p.cx, p.cy];
+}
+
+/**
+ * Una vuelta de `prev` a `n` puntos con los `|n − prev|` aumentos o disminuciones **repartidos** a lo largo de la vuelta
+ * (Bresenham sobre los puntos escritos), como se teje en la práctica: "pb 2, aum, pb 3, aum, …".
+ */
+export function spreadRound(prev: number, n: number): string {
+  const d = Math.abs(n - prev);
+  if (d === 0) return `${n} pb`;
+  const kind = n > prev ? "aum" : "dism";
+  const units = n > prev ? prev : prev - d;
+  const out: string[] = [];
+  let run = 0;
+  for (let i = 0; i < units; i++) {
+    if (Math.floor(((i + 1) * d) / units) > Math.floor((i * d) / units)) {
+      if (run > 0) out.push(run === 1 ? "pb" : `pb ${run}`);
+      run = 0;
+      out.push(kind);
+    } else run++;
+  }
+  if (run > 0) out.push(run === 1 ? "pb" : `pb ${run}`);
+  return out.join(", ");
+}
+
+/**
+ * Fixture B del 3D (esfera de perfil, 36 vueltas, los conteos de F4-49) con los aumentos y las disminuciones
+ * **repartidos** (R5, revisión de `experto-tejido`): con los cambios agrupados al inicio de cada vuelta, como los escriben
+ * los casos de dominio (`fixtureBGroupedPart`, el de `pattern-core`), la regla de asimetría de una pieza inflada la
+ * ladeaba. Los mismos conteos y el mismo perfil.
+ */
+export function fixtureBText(): string {
+  const lines = ["Parte: Esfera", "Inicio: AM", "Construcción: espiral", "Lana: A", "V1: 6 pb en AM (6)"];
+  for (let i = 1; i < FIXTURE_B_COUNTS.length; i++) lines.push(`V${i + 1}: ${spreadRound(FIXTURE_B_COUNTS[i - 1]!, FIXTURE_B_COUNTS[i]!)} (${FIXTURE_B_COUNTS[i]})`);
+  return lines.join("\n");
+}
+
+export const fixtureBPart = (): Part => readPart(fixtureBText(), "esfera");
+
+/**
+ * Hocico cerrado con 3 aumentos juntos en un lado durante 4 vueltas (V3 a V6, sin empezar la vuelta con ellos), meseta y
+ * cierre parejo (R5): el caso de "aumentos concentrados y sostenidos" de la asimetría. `mirror` pone los aumentos al
+ * otro lado de la vuelta.
+ */
+export function sideSnoutText(mirror = false): string {
+  const L = ["Parte: Hocico", "Inicio: AM", "Construcción: espiral", "Lana: A", "V1: 6 pb en AM (6)", "V2: aum x6 (12)"];
+  for (let k = 3; k <= 6; k++) L.push(mirror ? `V${k}: pb ${2 * k}, aum x3, pb ${k} (${3 * k + 6})` : `V${k}: pb ${k}, aum x3, pb ${2 * k} (${3 * k + 6})`);
+  L.push("V7-9: 24 pb (24)", "V10: [pb 2, dism] x6 (18)", "V11: [pb, dism] x6 (12)", "V12: dism x6 (6)");
+  return L.join("\n");
 }

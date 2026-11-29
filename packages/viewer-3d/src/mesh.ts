@@ -322,12 +322,12 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     }
   }
 
-  // Geometría del perfil, con la asimetría y el relleno estimado de R5 (ADR 0015), y metadatos de esta malla.
+  // Geometría del perfil, con el relleno estimado de R5 (ADR 0015) y, solo en una pieza inflada, la asimetría.
   let rg: RingGeometry | null = null;
   /**
-   * Geometría **sin relleno** (con la asimetría) con la que se deciden el borde con volumen y sus trozos (R2-3): así la
-   * topología de la malla inflada es la de `"off"` (R5-S6: mismos vértices, uv, índices y `faceStitch`), aunque el
-   * borde se escriba sobre los topes inflados.
+   * Geometría **sin relleno** (la de revolución de siempre) con la que se deciden el borde con volumen y sus trozos (R2-3):
+   * así la topología de la malla inflada es la de `"off"` (R5-S6: mismos vértices, uv, índices y `faceStitch`), aunque
+   * el borde se escriba sobre los topes inflados.
    */
   let rd: RingGeometry | null = null;
   let shape: RingShape | null = null;
@@ -336,8 +336,6 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     const rp = profile as Extract<PartProfile, { kind: "revolution" }>;
     const base = revolutionGeometry(rp);
     const w = stitchWidthOf(profile);
-    // Asimetría (sección 3): causal, también con `limit` (se calcula con las vueltas enteras, como `ringPhase`).
-    const centers = base.count === R + 1 ? ringCenters(plans, ringPhase, base.spiral, rp.rings.map((x) => x.heightCm), w) : null;
     // Relleno (secciones 1 y 2): solo si se pide y la pieza es elegible.
     const eligibility = stuffingEligibilityOf(part, profile, concrete, opts.limit);
     let state: StuffingState = eligibility === "eligible" ? "off" : eligibility;
@@ -347,15 +345,16 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
       state = ir ? "inflated" : "unstable";
     }
     inflated = ir !== null;
-    rd = centers ? ringsGeometry(base.r, base.z, base.spiral, centers.cx, centers.cy) : base;
-    rg = ir ? ringsGeometry(ir.r, ir.z, base.spiral, centers ? centers.cx : null, centers ? centers.cy : null) : rd;
-    const ones = new Float64Array(base.count).fill(1);
+    // Asimetría (sección 3, revisada): solo en la pieza inflada. Sin relleno, la forma de antes de R5 (los mismos bits).
+    const centers = ir ? ringCenters(plans, ringPhase, base.spiral, rp.rings.map((x) => x.heightCm), w) : null;
+    rd = base;
+    rg = ir ? ringsGeometry(ir.r, ir.z, base.spiral, centers ? centers.cx : null, centers ? centers.cy : null) : base;
     shape = {
       r: rg.r,
       z: rg.z,
       cx: centers ? centers.cx : new Float64Array(base.count),
       cy: centers ? centers.cy : new Float64Array(base.count),
-      stretch: ir ? ir.stretch : ones,
+      stretch: ir ? ir.stretch : new Float64Array(base.count).fill(1),
       stuffing: state,
     };
   }
