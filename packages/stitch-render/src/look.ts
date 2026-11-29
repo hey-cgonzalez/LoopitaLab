@@ -4,7 +4,8 @@
  * Por defecto el aspecto es neutro (halo, brillo y definición en 0), como pedía el ADR para la fase 2. Con
  * `fiberEffects: true` (por defecto en el estudio desde la fase 3, ADR 0008 §4) se derivan de la composición:
  *
- * - Cada nivel de `yarn-catalog` (`halo`, `brillo`, `definicion`: bajo / medio / alto) vale 0 / 0,5 / 1
+ * - Cada nivel de `yarn-catalog` (`halo`, `brillo`, `definicion` y, desde R4 del visor 3D, el opcional `destello`:
+ *   bajo / medio / alto) vale 0 / 0,5 / 1
  *   (`FIBER_LEVELS`), sin otra escala (ADR 0008 §4: el mapeo se mantiene salvo que la revisión visual pida otro).
  * - Mezclas: promedio ponderado por porcentaje (lineal). **Validar con tejedora**: la ponderación lineal de
  *   porcentajes chicos de mohair o lurex (F3-35).
@@ -43,6 +44,7 @@ export function yarnLook(yarn: YarnLookInput, fibers: readonly FiberInfo[], opts
   let halo = 0;
   let sheen = 0;
   let definition = 0;
+  let metallic = 0;
   for (const share of yarn.composition) {
     const p = validPercent(share?.percent);
     if (p === 0) continue;
@@ -53,9 +55,13 @@ export function yarnLook(yarn: YarnLookInput, fibers: readonly FiberInfo[], opts
     halo += p * (FIBER_LEVELS[f.halo] ?? 0);
     sheen += p * (FIBER_LEVELS[f.brillo] ?? 0);
     definition += p * (FIBER_LEVELS[f.definicion] ?? 0);
+    metallic += p * (FIBER_LEVELS[f.destello ?? "bajo"] ?? 0);
   }
   if (known === 0) return look;
-  return { hex, halo: clamp01(halo / total), sheen: clamp01(sheen / total), definition: clamp01(definition / total) };
+  const out: YarnLook = { hex, halo: clamp01(halo / total), sheen: clamp01(sheen / total), definition: clamp01(definition / total) };
+  // R4 (destellos del 3D): solo si hay metalizado, para que el aspecto (y su clave) de las demás lanas no cambie.
+  if (metallic > 0) out.metallic = clamp01(metallic / total);
+  return out;
 }
 
 // Búsqueda por id con un índice por arreglo de fibras (el catálogo es el mismo en toda la sesión).
@@ -106,7 +112,8 @@ export function tone(rgb: readonly [number, number, number], k: number, toWhite 
  * Dos decimales: diferencias menores no se distinguen en el sprite.
  */
 export function lookKey(l: YarnLook): string {
-  return `${l.hex}|${l.halo.toFixed(2)}|${l.sheen.toFixed(2)}|${l.definition.toFixed(2)}`;
+  const m = l.metallic && l.metallic > 0 ? `|m${l.metallic.toFixed(2)}` : "";
+  return `${l.hex}|${l.halo.toFixed(2)}|${l.sheen.toFixed(2)}|${l.definition.toFixed(2)}${m}`;
 }
 
 /**

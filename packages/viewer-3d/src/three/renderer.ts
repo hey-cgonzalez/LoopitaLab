@@ -18,17 +18,19 @@ import {
   KEY_LIGHT_INTENSITY,
   CONTACT_SHADOW_IDLE_TIMEOUT_MS,
   CONTACT_SHADOW_SETTLE_MS,
+  FUR_SHELLS_MAX,
   MAX_YARNS,
+  RENDER_QUALITY,
   SPIRAL_LEAN_STITCHES_PER_ROUND,
   SHADOW_MAP_ENABLED,
   SHADOW_MAP_SIZE,
   TONE_MAPPING,
 } from "./constants.ts";
 import { ContactShadow } from "./contact-shadow.ts";
-import { createBaseMaterial, createFiberMaterial, createYarnTable, writeLooks, type FiberMaterial } from "./material.ts";
+import { createBaseMaterial, createFiberMaterial, createFurMaterial, createSheenMaterial, createYarnTable, furLengthCm, writeLooks, type FiberMaterial, type FurMaterial } from "./material.ts";
 import { createStitchFieldMap, createStitchNormalMap, spiralLean, stitchFieldData, type Handedness } from "./normal-map.ts";
 import { PartBuffers } from "./part-buffers.ts";
-import { contactShadowLayout, meshStitches, stitchLocation, vertexRangeOfStitches, viewerPolicy, type ViewerPolicy } from "./policy.ts";
+import { contactShadowLayout, furShellCount, meshStitches, meshStitchWidthCm, stitchLocation, vertexRangeOfStitches, viewerPolicy, type RenderQuality, type ViewerPolicy } from "./policy.ts";
 
 /** Lo que el renderer necesita de `buildScene` (`SceneResult` cumple esta forma). */
 export interface RendererScene {
@@ -60,8 +62,12 @@ export interface HighlightTarget {
   roundIndex?: number;
 }
 
-/** `"fiber"`: el material del visor. `"base"`: `MeshStandardMaterial` sin extender, solo para el A/B (R4-19). */
-export type MaterialVariant = "fiber" | "base";
+/**
+ * `"fiber"`: el material del visor. `"base"`: `MeshStandardMaterial` sin extender, solo para el A/B (R4-19) y "neutro =
+ * base". `"sheen"`: el extendido sobre `MeshPhysicalMaterial` con `sheen` en lugar del borde de Fresnel (A/B de la fase
+ * R4 del plan de realismo; sus programas se compilan al elegirla, no al montar).
+ */
+export type MaterialVariant = "fiber" | "base" | "sheen";
 
 /** Contadores del modo de medición (`?perf=1`; sección 6b, "Guardia de rendimiento"). Acumulados desde `resetStats`. */
 export interface RendererStats {
@@ -103,6 +109,11 @@ export interface RendererStats {
   lastContactShadowMs: number;
   /** Hay un horneado de la sombra programado para cuando el hilo esté libre (después de una edición). */
   contactShadowPending: boolean;
+  /** Calidad con que se montó el visor (R4) y capas de pelaje que se dibujan ahora (0 sin pelaje). */
+  quality: RenderQuality;
+  furShells: number;
+  /** Mallas de pelaje visibles (una por copia de cada parte; cada una dibuja `furShells` capas). */
+  furMeshes: number;
 }
 
 export interface AmigurumiRenderer {
@@ -156,14 +167,24 @@ export interface ThreeRendererOptions {
    * `"right"`. Hoy no cambia nada: `SPIRAL_LEAN_STITCHES_PER_ROUND` vale 0 hasta tener la foto del signo.
    */
   handedness?: Handedness;
+  /**
+   * Calidad de render (R4). `"high"` agrega el pelaje por capas en las lanas con halo ≥ `FUR_MIN_HALO`, solo en
+   * `"relief"` dentro de los límites recomendados y con el material del visor (no en el A/B). Por omisión
+   * `RENDER_QUALITY` (`"standard"`): la aplicación no la pide hasta R7. Con `"high"` el programa del pelaje se compila
+   * al montar (3 programas del material en vez de 2).
+   */
+  quality?: RenderQuality;
 }
 
 interface PartEntry {
   buffers: PartBuffers;
   meshes: THREE.Mesh[];
+  /** Pelaje (R4, calidad alta): material propio (largo del pelo de la parte) y una malla de capas por copia. */
+  fur: { material: FurMaterial; meshes: THREE.InstancedMesh[]; source: PartMesh | null } | null;
 }
 
 const ROOT_NAME = "loopita-amigurumi";
+const FUR_NAME = "loopita-pelaje";
 const SCENERY_NAME = "loopita-escena";
 
 const unit = (v: readonly [number, number, number]) => new THREE.Vector3(...v).normalize();
@@ -233,10 +254,20 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
   // Resaltado: mismos parámetros y misma clave de programa que `fiber` (comparten programa), otros uniformes.
   const highlighted: Record<Lod, FiberMaterial> = { relief: createFiberMaterial(table, "relief", normalMap, fieldMap), smooth: createFiberMaterial(table, "smooth", normalMap, fieldMap) };
   let base: Record<Lod, THREE.MeshStandardMaterial> | null = null;
+  let sheen: Record<Lod, FiberMaterial> | null = null;
+  const quality: RenderQuality = (opts.quality ?? RENDER_QUALITY) === "high" ? "high" : "standard";
+  /** Capas de pelaje que se dibujan ahora (R4). */
+  let furShells = 0;
+  /** Material de la sonda del pelaje: retiene su programa compilado al montar (calidad alta). */
+  let furKeepAlive: FurMaterial | null = null;
 
   const root = new THREE.Group();
   root.name = ROOT_NAME;
   root.rotation.x = -Math.PI / 2; // la pieza crece hacia +z; se muestra de pie (+y)
+  // Pelaje (R4): grupo aparte, con el mismo giro que la raíz, fuera de `pick`, `bounds` y la sombra de contacto.
+  const furRoot = new THREE.Group();
+  furRoot.name = FUR_NAME;
+  furRoot.rotation.x = root.rotation.x;
 
   // Escena (R1). Todo lo que cambia los programas (tone mapping, sombras propias, entorno y luces) se fija antes de
   // `precompile`: los dos programas del material quedan compilados con la escena real.
@@ -293,7 +324,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     scenery.updateMatrixWorld(true);
   };
   placeLights(new THREE.Vector3(), 1);
-  scene.add(scenery, root);
+  scene.add(scenery, root, furRoot);
 
   const previousBackground = scene.background;
   scene.background = new THREE.Color(opts.background ?? "#F3EFE9");
@@ -333,6 +364,10 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       base ??= { relief: createBaseMaterial("relief", normalMap, looks[0]?.hex ?? "#8C8C8C", fieldMap), smooth: createBaseMaterial("smooth", normalMap, looks[0]?.hex ?? "#8C8C8C", fieldMap) };
       return base[lod];
     }
+    if (variant === "sheen") {
+      sheen ??= { relief: createSheenMaterial(table, "relief", normalMap, fieldMap), smooth: createSheenMaterial(table, "smooth", normalMap, fieldMap) };
+      return sheen[lod];
+    }
     if (highlight && highlight.partId === partId && (highlight.copy === undefined || highlight.copy === copy)) return highlighted[lod];
     return fiber[lod];
   };
@@ -358,9 +393,71 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     for (const v of u) v.set(range.from, range.to, range.to > range.from ? 1 : 0);
   };
 
+  /** Quita y libera el pelaje de una parte (sus mallas de capas y su material). */
+  const disposeFur = (entry: PartEntry) => {
+    if (!entry.fur) return;
+    for (const m of entry.fur.meshes) {
+      furRoot.remove(m);
+      m.dispose();
+    }
+    entry.fur.material.dispose();
+    entry.fur = null;
+  };
+
+  /**
+   * Pelaje por capas (R4): capas = el máximo de `furShellCount` entre las lanas (con la vista previa), solo con
+   * calidad alta, el material del visor, `"relief"` y el modo completo. Cada copia de cada parte tiene una
+   * `InstancedMesh` con la geometría de la parte y `furShells` instancias (una por capa); el sombreador descarta las capas
+   * que la lana de cada vértice no tiene. No sube atributos ni compila: cambiar aspectos solo cambia la cantidad.
+   */
+  const syncFur = () => {
+    let n = 0;
+    if (quality === "high" && variant === "fiber" && policy.mode === "full" && policy.lod === "relief") {
+      for (let i = 0; i < MAX_YARNS; i++) {
+        const look = override && override.yarn === i ? override.look : looks[i];
+        if (look) n = Math.max(n, furShellCount(look.halo, quality));
+      }
+    }
+    furShells = Math.min(n, FUR_SHELLS_MAX);
+    for (const entry of parts.values()) {
+      if (furShells === 0) {
+        if (entry.fur) for (const m of entry.fur.meshes) m.visible = false;
+        continue;
+      }
+      if (!entry.fur) entry.fur = { material: createFurMaterial(table), meshes: [], source: null };
+      const fur = entry.fur;
+      if (fur.source !== entry.buffers.source) {
+        fur.source = entry.buffers.source;
+        fur.material.userData.fur.uFurLength.value = furLengthCm(meshStitchWidthCm(entry.buffers.source));
+      }
+      while (fur.meshes.length > entry.meshes.length) {
+        const m = fur.meshes.pop()!;
+        furRoot.remove(m);
+        m.dispose();
+      }
+      entry.meshes.forEach((part, k) => {
+        let m = fur.meshes[k];
+        if (!m) {
+          m = new THREE.InstancedMesh(entry.buffers.geometry, fur.material, FUR_SHELLS_MAX);
+          m.name = `${part.name}:pelaje`;
+          m.matrixAutoUpdate = false;
+          m.frustumCulled = false; // la caja de una InstancedMesh se calcula una vez; la geometría cambia con cada edición
+          fur.meshes.push(m);
+          furRoot.add(m);
+        }
+        m.geometry = entry.buffers.geometry;
+        m.matrix.copy(part.matrix);
+        m.matrixWorldNeedsUpdate = true;
+        m.count = furShells;
+        m.visible = true;
+      });
+    }
+  };
+
   const clearParts = () => {
     for (const entry of parts.values()) {
       for (const m of entry.meshes) root.remove(m);
+      disposeFur(entry);
       entry.buffers.dispose();
     }
     parts.clear();
@@ -428,6 +525,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
 
   const syncLooks = () => {
     counters.lookEntriesChanged += writeLooks(table, looks, override);
+    syncFur();
   };
 
   // Los dos programas (relief y smooth) se compilan al montar (sección 6b), con las luces reales de la escena.
@@ -451,11 +549,17 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
     const mesh = new THREE.Mesh(probe.geometry, fiber.relief);
     mesh.castShadow = mesh.receiveShadow = shadowMapOn;
     root.add(mesh);
+    // Con calidad alta, el programa del pelaje también se compila al montar (cambiar a una lana con halo no recompila).
+    // Su material de sonda vive hasta `dispose`: liberarlo soltaría el programa (three lo cuenta por material).
+    if (quality === "high") furKeepAlive ??= createFurMaterial(table);
+    const furProbe = furKeepAlive ? new THREE.InstancedMesh(probe.geometry, furKeepAlive, 1) : null;
+    if (furProbe) root.add(furProbe);
     contact.plane.visible = true; // su programa también se compila al montar
     try {
       for (const lod of ["relief", "smooth"] as const) {
         mesh.material = fiber[lod];
         gl.compile(scene, camera);
+        if (furProbe) furProbe.visible = false; // una vez alcanza
       }
       // Horneado de sonda: compila los programas de profundidad y desenfoque con el destino real.
       root.updateMatrixWorld(true);
@@ -463,6 +567,10 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       contact.bake(gl, [mesh], contactShadowLayout(box.min.toArray(), box.max.toArray()));
     } finally {
       root.remove(mesh);
+      if (furProbe) {
+        root.remove(furProbe);
+        furProbe.dispose();
+      }
       contact.hide();
       contact.bakes = 0;
       probe.dispose();
@@ -533,6 +641,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       for (const [partId, entry] of parts) {
         if (byPart.has(partId)) continue;
         for (const m of entry.meshes) root.remove(m);
+        disposeFur(entry);
         entry.buffers.dispose();
         parts.delete(partId);
         geometryChanged = partsChanged = true;
@@ -542,7 +651,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         let entry = parts.get(partId);
         if (!entry) {
           const buffers = new PartBuffers(mesh);
-          entry = { buffers, meshes: [] };
+          entry = { buffers, meshes: [], fur: null };
           parts.set(partId, entry);
           geometryChanged = partsChanged = true;
           counters.partsUploaded++;
@@ -603,6 +712,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       }
       refreshHighlightRange();
       refreshMaterials();
+      syncFur();
       applyPixelRatio(policy.maxPixelRatio);
       invalidate();
       return policy;
@@ -626,6 +736,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       requestedLod = lod;
       policy = viewerPolicy(lastStitches, requestedLod, { limitedContext: opts.limitedContext === true });
       refreshMaterials();
+      syncFur();
       invalidate();
     },
 
@@ -701,6 +812,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         base.smooth.color.set(hex);
       }
       refreshMaterials();
+      syncFur();
       invalidate();
     },
 
@@ -732,6 +844,9 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
         stitchFieldMs,
         lastContactShadowMs,
         contactShadowPending: cancelScenery !== null,
+        quality,
+        furShells,
+        furMeshes: [...parts.values()].reduce((k, e) => k + (e.fur ? e.fur.meshes.filter((m) => m.visible).length : 0), 0),
       };
     },
 
@@ -755,13 +870,13 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       gl.domElement?.removeEventListener?.("webglcontextrestored", onContextRestored);
       cancelPendingScenery();
       clearParts();
-      scene.remove(root, scenery);
+      scene.remove(root, scenery, furRoot);
       scene.background = previousBackground;
       scene.environment = previousEnvironment;
       scene.environmentIntensity = previousEnvironmentIntensity;
       environmentTarget.dispose(); // destino y textura (liberar solo la textura dejaba vivo el framebuffer)
       contact.dispose();
-      for (const m of [fiber.relief, fiber.smooth, highlighted.relief, highlighted.smooth, base?.relief, base?.smooth]) m?.dispose();
+      for (const m of [fiber.relief, fiber.smooth, highlighted.relief, highlighted.smooth, base?.relief, base?.smooth, sheen?.relief, sheen?.smooth, furKeepAlive]) m?.dispose();
       normalMap.dispose();
       fieldMap.dispose();
       key.dispose();

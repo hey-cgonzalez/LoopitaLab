@@ -24,6 +24,9 @@ export const FIBER_SAMPLES: Record<string, { label: string; composition: Yarn["c
   seda: { label: "100 % seda", composition: [{ fiber: "seda", percent: 100 }] },
   "algodon-lurex": { label: "85/15 algodón y lurex", composition: [{ fiber: "algodon", percent: 85 }, { fiber: "lurex", percent: 15 }] },
   mohair: { label: "100 % mohair", composition: [{ fiber: "mohair", percent: 100 }] },
+  // R4: halo medio (pelaje desde halo 0,5) y destellos puros.
+  alpaca: { label: "100 % alpaca", composition: [{ fiber: "alpaca", percent: 100 }] },
+  lurex: { label: "100 % lurex", composition: [{ fiber: "lurex", percent: 100 }] },
 };
 
 const head = (name: string, opts: { start?: string; construction?: string; yarn?: string; copies?: number } = {}) =>

@@ -9,6 +9,9 @@ import {
   CONTACT_SHADOW_REACH,
   CONTACT_SHADOW_SPREAD,
   DEGRADED_PIXEL_RATIO,
+  FUR_MIN_HALO,
+  FUR_SHELLS_MAX,
+  FUR_SHELLS_MIN,
   LOD_STITCH_BUDGET,
   RECOMMENDED_SCENE_STITCHES,
   RESERVE_GROWTH,
@@ -144,4 +147,59 @@ export function contactShadowLayout(min: readonly number[], max: readonly number
     size: footprint * CONTACT_SHADOW_SPREAD,
     reach: CONTACT_SHADOW_REACH * radius,
   };
+}
+
+/** Calidad de render (R4): `"high"` agrega el pelaje por capas. El selector de la aplicación llega en R7. */
+export type RenderQuality = "standard" | "high";
+
+/**
+ * Capas de pelaje (R4) de una lana de halo `halo` (0 a 1) con la calidad `quality`: 0 en `"standard"` o con halo menor
+ * que `FUR_MIN_HALO`; si no, de `FUR_SHELLS_MIN` (halo = `FUR_MIN_HALO`) a `FUR_SHELLS_MAX` (halo 1), lineal y
+ * redondeado. El sombreador del pelaje usa la misma regla por vértice (`floor(x + 0,5)`). Valores no finitos cuentan
+ * como 0.
+ */
+export function furShellCount(halo: number, quality: RenderQuality): number {
+  if (quality !== "high" || !Number.isFinite(halo)) return 0;
+  const h = Math.min(1, halo);
+  if (h < FUR_MIN_HALO) return 0;
+  const t = FUR_MIN_HALO < 1 ? (h - FUR_MIN_HALO) / (1 - FUR_MIN_HALO) : 1;
+  return Math.floor(FUR_SHELLS_MIN + (FUR_SHELLS_MAX - FUR_SHELLS_MIN) * t + 0.5);
+}
+
+/**
+ * Ancho típico de un punto de la malla, en cm (R4: largo del pelo). Mediana de |∂posición/∂u| sobre hasta `samples`
+ * triángulos de los puntos repartidos en toda la malla (el borde, si lo hay, va al final y queda fuera porque se
+ * muestrean solo los triángulos de puntos con uv en [0, 1]). 0 si no hay triángulos medibles. Puro y O(`samples`).
+ */
+export function meshStitchWidthCm(mesh: PartMesh, samples = 64): number {
+  const tris = Math.floor(mesh.indexCount / 3);
+  if (tris === 0) return 0;
+  const P = mesh.positions;
+  const U = mesh.uvs;
+  const out: number[] = [];
+  const step = Math.max(1, Math.floor(tris / Math.max(1, samples)));
+  for (let t = 0; t < tris && out.length < samples; t += step) {
+    const a = mesh.indices[t * 3]!;
+    const b = mesh.indices[t * 3 + 1]!;
+    const c = mesh.indices[t * 3 + 2]!;
+    if (U[a * 2 + 1]! > 1 || U[b * 2 + 1]! > 1 || U[c * 2 + 1]! > 1) continue; // borde (R4: v > 1)
+    const du1 = U[b * 2]! - U[a * 2]!;
+    const dv1 = U[b * 2 + 1]! - U[a * 2 + 1]!;
+    const du2 = U[c * 2]! - U[a * 2]!;
+    const dv2 = U[c * 2 + 1]! - U[a * 2 + 1]!;
+    const det = du1 * dv2 - du2 * dv1;
+    if (!(Math.abs(det) > 1e-9)) continue;
+    let len2 = 0;
+    for (let k = 0; k < 3; k++) {
+      const e1 = P[b * 3 + k]! - P[a * 3 + k]!;
+      const e2 = P[c * 3 + k]! - P[a * 3 + k]!;
+      const d = (e1 * dv2 - e2 * dv1) / det;
+      len2 += d * d;
+    }
+    const len = Math.sqrt(len2);
+    if (Number.isFinite(len) && len > 0) out.push(len);
+  }
+  if (out.length === 0) return 0;
+  out.sort((x, y) => x - y);
+  return out[Math.floor(out.length / 2)]!;
 }

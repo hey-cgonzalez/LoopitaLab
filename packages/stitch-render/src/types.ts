@@ -107,6 +107,11 @@ export interface YarnLook {
   halo: number;
   sheen: number;
   definition: number;
+  /**
+   * Fracción metalizada (0 a 1; nivel `destello` de `yarn-catalog`, hoy solo el lurex). Opcional: solo está si es mayor
+   * que 0, así que el aspecto de las lanas sin metalizado no cambia. El 2D no la usa; el 3D dibuja destellos (R4).
+   */
+  metallic?: number;
 }
 
 /** Vista: px CSS de pantalla = coordenada de disposición × `zoom` + `pan`. */

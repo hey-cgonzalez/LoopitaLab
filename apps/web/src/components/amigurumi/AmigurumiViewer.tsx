@@ -2,7 +2,7 @@
 
 import { concreteRounds, type PartRef, type WrittenPattern } from "@loopitalab/pattern-core";
 import type { Lod } from "@loopitalab/viewer-3d";
-import { createThreeRenderer, type AmigurumiRenderer, type PickResult } from "@loopitalab/viewer-3d/three";
+import { createThreeRenderer, type AmigurumiRenderer, type PickResult, type ThreeRendererOptions } from "@loopitalab/viewer-3d/three";
 import { Canvas, type RootState } from "@react-three/fiber";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
@@ -65,6 +65,11 @@ export interface AmigurumiViewerProps {
   anchorTarget?: PartRef | null;
   /** Modo "Posicionar": el puntero es una cruz y tocar fija el ancla (lo decide quien recibe `onPick`). */
   positioning?: boolean;
+  /**
+   * Opciones del renderer que se fijan al montar (R4): calidad (`"high"` agrega el pelaje por capas) y tone mapping. Hoy
+   * solo las usa `/dev/visor-3d` para medir; la aplicación las deja por omisión hasta el selector de calidad (R7).
+   */
+  rendererOptions?: Pick<ThreeRendererOptions, "quality" | "toneMapping">;
 }
 
 export interface ViewerPick {
@@ -93,7 +98,7 @@ const FOV = 40;
  * entran en el JS inicial de ninguna ruta. `frameloop="demand"`: dibuja solo cuando algo cambia. El renderer es
  * imperativo (`@loopitalab/viewer-3d/three`) y el documento llega por `source`, sin pasar por el árbol de React.
  */
-export default function AmigurumiViewer({ source, controls, perf = false, onHandle, heightPx = 520, describedBy, onPick, onStatus, anchorTarget = null, positioning = false }: AmigurumiViewerProps) {
+export default function AmigurumiViewer({ source, controls, perf = false, onHandle, heightPx = 520, describedBy, onPick, onStatus, anchorTarget = null, positioning = false, rendererOptions }: AmigurumiViewerProps) {
   const descId = useId();
   const [status, setStatus] = useState<ViewerStatus | null>(null);
   const [lost, setLost] = useState(false);
@@ -231,6 +236,8 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
     const gl = state.gl;
     const camera = state.camera as THREE.PerspectiveCamera;
     const renderer = createThreeRenderer({
+      ...(rendererOptions?.quality ? { quality: rendererOptions.quality } : {}),
+      ...(rendererOptions?.toneMapping ? { toneMapping: rendererOptions.toneMapping } : {}),
       gl,
       scene: state.scene,
       camera,

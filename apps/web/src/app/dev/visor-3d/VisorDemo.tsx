@@ -52,11 +52,29 @@ export interface Visor3dDevApi {
   looksToPaint(fiber: string, hex?: string): Promise<{ ms: number }>;
   flatToPaint(flat: boolean): Promise<{ ms: number }>;
   hoverToPaint(hex: string | null): Promise<{ ms: number }>;
-  setVariant(v: "fiber" | "base"): Promise<void>;
+  /** A/B del material: el del visor, el base sin extender o el físico con `sheen` (R4). */
+  setVariant(v: "fiber" | "base" | "sheen"): Promise<void>;
+  /**
+   * Exposición del tone mapping (`toneMappingExposure` del lienzo; R4, barrido de la calibración del color). Solo
+   * uniformes: no recompila. Devuelve la anterior.
+   */
+  setExposure(x: number): Promise<number>;
+  /** Opciones con que se montó el renderer (R4): `?calidad=alta` y `?tonemap=aces|agx|canvas`. */
+  rendererOptions(): { quality: "standard" | "high"; toneMapping: "canvas" | "aces" | "agx" };
   setLod(l: "relief" | "smooth"): Promise<void>;
   orbit(ms: number): Promise<FrameStats>;
-  /** Gira la cámara `deg` grados alrededor del eje vertical del objetivo (180 = de espaldas) y dibuja (R1). */
-  viewFrom(deg: number): Promise<void>;
+  /**
+   * Gira la cámara `deg` grados alrededor del eje vertical del objetivo (180 = de espaldas) y dibuja (R1). Con
+   * `elevation` (R4), además la sube a esa altura angular sobre el objetivo (90 = desde arriba), con la misma distancia.
+   */
+  viewFrom(deg: number, elevation?: number): Promise<void>;
+  /**
+   * Centra la órbita en el punto de la pieza que se ve en (`ndcX`, `ndcY`) y acerca la cámara a `distance` veces la
+   * distancia actual (R4: acercamientos del borde y del pelaje). `false` si ahí no hay pieza.
+   */
+  focus(ndcX: number, ndcY: number, distance?: number): Promise<boolean>;
+  /** `pick` del renderer en (`ndcX`, `ndcY`): parte y vuelta concreta tocadas (R4: ubicar el borde para los acercamientos). */
+  pickAt(ndcX: number, ndcY: number): { partId: string; roundIndex: number } | null;
   renderCost(k: number): { p50: number; p95: number };
   /** CA4-V8: con aspectos neutros, el material extendido da los mismos píxeles que `MeshStandardMaterial`. */
   neutralVsBase(): { pixels: number; differing: number; maxDelta: number; lit: number };
@@ -118,6 +136,9 @@ export default function VisorDemo({ data }: { data: DemoData }) {
   const [fiber, setFiber] = useState("algodon");
   const [perf, setPerf] = useState(false);
   const [noWebGL, setNoWebGL] = useState(false);
+  // R4: calidad y tone mapping se fijan al montar el renderer; cambiarlos vuelve a montar el visor (clave).
+  const [quality, setQuality] = useState<"standard" | "high">("standard");
+  const [toneMapping, setToneMapping] = useState<"canvas" | "aces" | "agx">("canvas");
   const source = useMemo(() => new DemoSource(structuredClone(data.demos[0]!.pattern)), [data]);
   const controls = useMemo(() => new PreviewControls(), []);
   const handle = useRef<ViewerHandle | null>(null);
@@ -128,6 +149,9 @@ export default function VisorDemo({ data }: { data: DemoData }) {
     const params = new URLSearchParams(window.location.search);
     setPerf(params.get("perf") === "1");
     setNoWebGL(params.get("sinwebgl") === "1");
+    if (params.get("calidad") === "alta") setQuality("high");
+    const tm = params.get("tonemap");
+    if (tm === "aces" || tm === "agx" || tm === "canvas") setToneMapping(tm);
     const d = params.get("demo");
     if (d && DEMOS.some((x) => x.key === d)) {
       setDemo(d);
@@ -212,16 +236,40 @@ export default function VisorDemo({ data }: { data: DemoData }) {
       setLod: async (l) => {
         await paint(() => h.renderer.setLod(l));
       },
-      viewFrom: (deg) =>
+      viewFrom: (deg, elevation) =>
         paint(() => {
           const cam = h.camera;
           const target = h.orbit.target.clone();
           const r0 = cam.position.clone().sub(target);
           const a = (deg * Math.PI) / 180;
           cam.position.set(target.x + r0.x * Math.cos(a) + r0.z * Math.sin(a), target.y + r0.y, target.z - r0.x * Math.sin(a) + r0.z * Math.cos(a));
+          if (elevation !== undefined) {
+            const d = cam.position.clone().sub(target);
+            const len = d.length();
+            const flat = Math.hypot(d.x, d.z) || 1;
+            const e = (Math.min(89, Math.max(-89, elevation)) * Math.PI) / 180;
+            cam.position.set(target.x + (d.x / flat) * len * Math.cos(e), target.y + len * Math.sin(e), target.z + (d.z / flat) * len * Math.cos(e));
+          }
           cam.lookAt(target);
           h.orbit.update();
         }).then(() => undefined),
+      pickAt: (x, y) => {
+        const hit = h.renderer.pick(x, y);
+        return hit ? { partId: hit.partId, roundIndex: hit.roundIndex } : null;
+      },
+      focus: async (x, y, distance = 1) => {
+        const hit = h.renderer.pick(x, y);
+        if (!hit) return false;
+        await paint(() => {
+          const cam = h.camera;
+          const offset = cam.position.clone().sub(h.orbit.target).multiplyScalar(distance);
+          h.orbit.target.set(...hit.point);
+          cam.position.copy(h.orbit.target).add(offset);
+          cam.lookAt(h.orbit.target);
+          h.orbit.update();
+        });
+        return true;
+      },
       orbit: (ms) =>
         new Promise((resolve) => {
           const deltas: number[] = [];
@@ -324,6 +372,14 @@ export default function VisorDemo({ data }: { data: DemoData }) {
         }
         return { pixels: w * hh, differing, maxDelta, lit };
       },
+      rendererOptions: () => ({ quality, toneMapping }),
+      setExposure: async (x) => {
+        const prev = h.gl.toneMappingExposure;
+        await paint(() => {
+          h.gl.toneMappingExposure = Number.isFinite(x) && x > 0 ? x : 1;
+        });
+        return prev;
+      },
       stats: () => ({ visor: h.renderer.stats(), controlador: { ...h.controller.counters } }),
       status: () => {
         const s = h.controller.status;
@@ -383,7 +439,35 @@ export default function VisorDemo({ data }: { data: DemoData }) {
           Pasa el cursor: vista previa en turquesa
         </button>
       </div>
-      <AmigurumiViewerLoader source={source} controls={controls} perf={perf} onHandle={onHandle} forceNoWebGL={noWebGL} />
+      <div className="flex flex-wrap items-end gap-4 text-sm" data-testid="visor-3d-render">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={quality === "high"}
+            onChange={(e) => setQuality(e.target.checked ? "high" : "standard")}
+            data-testid="visor-3d-calidad-alta"
+          />
+          <span>Calidad alta (pelaje por capas en lanas con halo; solo pruebas)</span>
+        </label>
+        <label className="grid gap-1">
+          <span className="font-semibold">Tone mapping</span>
+          <select className="rounded border border-borde px-2 py-1" value={toneMapping} onChange={(e) => setToneMapping(e.target.value as "canvas" | "aces" | "agx")} data-testid="visor-3d-tonemap">
+            <option value="canvas">El del lienzo (ACES)</option>
+            <option value="aces">ACES</option>
+            <option value="agx">AgX</option>
+          </select>
+        </label>
+      </div>
+      <AmigurumiViewerLoader
+        key={`${quality}|${toneMapping}`}
+        source={source}
+        controls={controls}
+        perf={perf}
+        onHandle={onHandle}
+        forceNoWebGL={noWebGL}
+        rendererOptions={{ quality, toneMapping }}
+      />
     </div>
   );
 }

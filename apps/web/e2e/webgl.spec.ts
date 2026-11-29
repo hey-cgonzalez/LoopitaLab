@@ -123,24 +123,51 @@ test("visor 3D: dibuja, el aviso de prototipo está visible y cambiar el aspecto
 });
 
 /*
- * Calibración de la exposición (R1, enmienda R1-14): el color percibido de la pieza tiene que parecerse al de la lana
- * que la usuaria eligió, así que la escena nueva no puede aclarar ni oscurecer los colores frente al visor anterior.
- * `pieceColor` promedia en CIELAB solo los píxeles de cada parte (por `pick`, sin bordes, fondo ni sombra). La
- * referencia es la medición del visor de `main` (HemisphereLight + direccional) con las mismas escenas, el
- * 2026-11-28 en SwiftShader. Criterio: ΔE2000 ≤ 4 por parte y ≤ 3 de promedio. Con R1 sin calibrar daba 9,7 de
- * promedio (el crudo casi blanco); calibrado, 1,3. Las tolerancias dejan lugar a las diferencias de
- * rasterización entre SwiftShader local y la CI (el muestreo es por grilla y el promedio tiene miles de píxeles), y
- * una regresión de exposición se detecta: con las tres luces un 17 % más fuertes, el promedio da 3,5 y el
- * rosado 4,6 (no pasa); un 17 % más débiles, 2,8 de promedio y 3,4 de máximo (al límite).
+ * Calibración de la exposición (R1, enmienda R1-14; **recalibrada en R4, enmienda RR4-9**): el color percibido de la pieza
+ * tiene que parecerse al de la lana que la usuaria eligió. `pieceColor` promedia en CIELAB solo los píxeles de cada parte
+ * (por `pick`, sin bordes, fondo ni sombra).
+ *
+ * - R1 fijó la exposición contra el visor anterior (`main` antes de R1), que ya dejaba el crudo unos 10 ΔE00 más oscuro
+ *   que su hex. R4 compara ACES con AgX contra el **hex de la lana** (AgX queda peor con cualquier exposición) y sube las
+ *   tres intensidades × 1,35: el ΔE2000 medio contra el hex baja de 7,55 a 4,6 (las 6 partes y la esfera en 8 lanas).
+ * - Por eso la **referencia cambia** (es la medición de R4, 2026-11-28, SwiftShader) y se agrega una **aserción nueva
+ *   contra el hex**, que el visor de antes no pasa (crudo 10,5 a 11,1; promedio 8,97 en las 6 partes; rojo `#BA222C` en
+ *   algodón 7,5). La guardia contra la referencia queda igual de estricta (ΔE2000 ≤ 4 por parte y ≤ 3 de promedio): una
+ *   regresión de exposición se sigue detectando.
+ * - Las tolerancias dejan lugar a las diferencias de rasterización entre SwiftShader local y la CI (el muestreo es por
+ *   grilla y el promedio tiene miles de píxeles).
  */
 const EXPOSURE_REFERENCE: Record<string, [number, number, number]> = {
-  "fixture-a/cuerpo": [75.01, -0.59, 11.19],
-  "panel/panel": [65.03, 24.31, 2.03],
-  "muneco/brazo": [6.8, 3.8, -14.0],
-  "muneco/cabeza": [74.88, -0.51, 11.16],
-  "muneco/cuerpo": [75.39, -0.59, 11.25],
-  "muneco/oreja": [64.39, 24.13, 1.94],
+  "fixture-a/cuerpo": [80.2, -0.84, 8.8],
+  "panel/panel": [71.38, 20.82, 0.6],
+  "muneco/brazo": [17.94, 3.61, -14.16],
+  "muneco/cabeza": [79.35, -0.82, 8.86],
+  "muneco/cuerpo": [79.79, -0.86, 8.98],
+  "muneco/oreja": [69.74, 21.25, 0.69],
 };
+/** Hex de la lana de cada parte de la escena de exposición (`demo-patterns.ts`). */
+const EXPOSURE_HEX: Record<string, string> = {
+  "fixture-a/cuerpo": "#E9DDBE",
+  "panel/panel": "#EC9DB0",
+  "muneco/brazo": "#1A2540",
+  "muneco/cabeza": "#E9DDBE",
+  "muneco/cuerpo": "#E9DDBE",
+  "muneco/oreja": "#EC9DB0",
+};
+
+/** CIELAB (D65) de un #RRGGBB en sRGB. */
+function hexLab(hex: string): [number, number, number] {
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16))) as [number, number, number];
+  const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+  const y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
+  const z = (0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883;
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
 
 /** ΔE2000 (Sharma, Wu y Dalal, 2005). */
 function deltaE2000([L1, a1, b1]: number[], [L2, a2, b2]: number[]): number {
@@ -183,27 +210,41 @@ function deltaE2000([L1, a1, b1]: number[], [L2, a2, b2]: number[]): number {
   return Math.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH));
 }
 
-test("visor 3D: la exposición conserva el color de la lana (calibración R1, ΔE2000 contra el visor anterior)", async ({ page }) => {
+test("visor 3D: la exposición conserva el color de la lana (R1-14, recalibrada en R4 contra el hex de la lana)", async ({ page }) => {
   await openViewer(page);
   const rows: string[] = [];
   const errors: number[] = [];
+  const toHex: number[] = [];
   for (const key of ["fixture-a", "panel", "muneco"]) {
     await call(page, (a, k) => a.select(k), key);
     const parts = await call(page, (a) => a.pieceColor(3));
     for (const p of parts) {
-      const ref = EXPOSURE_REFERENCE[`${key}/${p.partId}`];
-      expect(ref, `referencia de ${key}/${p.partId}`).toBeDefined();
-      expect(p.n, `${key}/${p.partId}: píxeles medidos`).toBeGreaterThan(100);
+      const id = `${key}/${p.partId}`;
+      const ref = EXPOSURE_REFERENCE[id];
+      expect(ref, `referencia de ${id}`).toBeDefined();
+      expect(p.n, `${id}: píxeles medidos`).toBeGreaterThan(100);
       const d = deltaE2000(ref!, p.lab);
+      const h = deltaE2000(hexLab(EXPOSURE_HEX[id]!), p.lab);
       errors.push(d);
-      rows.push(`${key}/${p.partId}: Lab ${p.lab.map((x) => x.toFixed(1)).join(" ")} ΔE00 ${d.toFixed(2)}`);
-      expect(d, `${key}/${p.partId}: ΔE2000 contra la referencia`).toBeLessThanOrEqual(4);
+      toHex.push(h);
+      rows.push(`${id}: Lab ${p.lab.map((x) => x.toFixed(1)).join(" ")} ΔE00 ${d.toFixed(2)} (contra el hex ${h.toFixed(2)})`);
+      expect(d, `${id}: ΔE2000 contra la referencia`).toBeLessThanOrEqual(4);
+      expect(h, `${id}: ΔE2000 contra el hex de la lana (R4)`).toBeLessThanOrEqual(9);
     }
   }
+  // R4: el rojo de la calibración en algodón (aspecto por fibra) y con Colores planos, contra su hex.
+  await call(page, (a) => a.select("fixture-b"));
+  await call(page, (a) => a.looksToPaint("algodon", "#BA222C"));
+  const [red] = await call(page, (a) => a.pieceColor(3));
+  const redHex = deltaE2000(hexLab("#BA222C"), red!.lab);
+  rows.push(`fixture-b/algodon #BA222C: Lab ${red!.lab.map((x) => x.toFixed(1)).join(" ")} (contra el hex ${redHex.toFixed(2)})`);
   console.log(`[exposicion]\n${rows.join("\n")}`);
+  expect(redHex, "rojo #BA222C en algodón contra su hex (R4)").toBeLessThanOrEqual(4);
   expect(errors.length).toBe(Object.keys(EXPOSURE_REFERENCE).length);
   const mean = errors.reduce((s, x) => s + x, 0) / errors.length;
-  expect(mean, "ΔE2000 medio").toBeLessThanOrEqual(3);
+  expect(mean, "ΔE2000 medio contra la referencia").toBeLessThanOrEqual(3);
+  const meanHex = toHex.reduce((s, x) => s + x, 0) / toHex.length;
+  expect(meanHex, "ΔE2000 medio contra el hex (R4; antes de R4, 8,97)").toBeLessThanOrEqual(7);
 });
 
 /*
@@ -355,7 +396,7 @@ test("visor 3D: capturas de los patrones de referencia y de las fibras (CA4-V2, 
  * `calib-3d-<lana>.png` y `calib-2d-<lana>.png` para compararlas.
  */
 const CALIBRATION_HEX = "#BA222C";
-const CALIBRATION_FIBERS = ["algodon", "acrilico", "lana-mohair", "seda", "algodon-lurex", "mohair"];
+const CALIBRATION_FIBERS = ["algodon", "acrilico", "lana-mohair", "seda", "algodon-lurex", "mohair", "alpaca", "lurex"];
 
 /** Suelo bajo la pieza roja de calibración (R1): fondo, fila más baja de la pieza, brillo justo debajo y una esquina. */
 async function floorMetrics(page: import("@playwright/test").Page, png: Buffer) {
@@ -434,10 +475,12 @@ test("calibración: capturas 3D y 2D de las mismas lanas (T11c, CA4-V8)", async 
   const dir = process.env.E2E_CAPTURAS_DIR;
   if (dir) mkdirSync(dir, { recursive: true });
   const rows: string[] = [];
+  const metrics: Record<string, Awaited<ReturnType<typeof lookMetrics>>> = {};
   const save = async (name: string, body: Buffer) => {
     if (dir) writeFileSync(join(dir, name), body);
     await info.attach(name, { body, contentType: "image/png" });
     const m = await lookMetrics(page, body);
+    metrics[name.replace(/\.png$/, "")] = m;
     rows.push(`${name}: ${JSON.stringify(Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Math.round(v * 10) / 10])))}`);
   };
   await openViewer(page);
@@ -465,6 +508,42 @@ test("calibración: capturas 3D y 2D de las mismas lanas (T11c, CA4-V8)", async 
     await save(`calib-2d-${id}.png`, await c.screenshot());
   }
   console.log(`[calibracion]\n${rows.join("\n")}`);
+
+  // R4: cada fibra contra el algodón, en el 3D y en el 2D (diferencias de brillo medio, destellos p98, borde y contraste).
+  // Sin fotos (referencia-pb-3d §5), lo que se calibra es el **orden** entre fibras contra el 2D, como en T11c.
+  const delta = (kind: "3d" | "2d", fiber: string) => {
+    const a = metrics[`calib-${kind}-algodon`]!;
+    const b = metrics[`calib-${kind}-${fiber}`]!;
+    return { mean: b.mean - a.mean, p98: b.p98 - a.p98, edge: b.edge - a.edge, contrast: b.contrast - a.contrast };
+  };
+  // Razones contra el algodón (la exposición del 3D y la del 2D no son la misma: se comparan proporciones, no niveles).
+  const ratio = (kind: "3d" | "2d", fiber: string, k: "mean" | "p98" | "edge" | "contrast") => metrics[`calib-${kind}-${fiber}`]![k] / Math.max(1e-6, metrics[`calib-${kind}-algodon`]![k]);
+  const table = CALIBRATION_FIBERS.filter((f) => f !== "algodon").map((f) => {
+    const [d3, d2] = [delta("3d", f), delta("2d", f)];
+    const r = (x: number) => (x >= 0 ? "+" : "") + x.toFixed(1);
+    const q = (k: "mean" | "p98" | "edge" | "contrast") => `${ratio("3d", f, k).toFixed(2)}/${ratio("2d", f, k).toFixed(2)}`;
+    return `${f}: 3D Δmedia ${r(d3.mean)} Δp98 ${r(d3.p98)} Δborde ${r(d3.edge)} Δcontraste ${r(d3.contrast)} | 2D Δmedia ${r(d2.mean)} Δp98 ${r(d2.p98)} Δborde ${r(d2.edge)} Δcontraste ${r(d2.contrast)} | razón 3D/2D: media ${q("mean")} p98 ${q("p98")} borde ${q("edge")} contraste ${q("contrast")}`;
+  });
+  console.log(`[calibracion-contra-algodon]\n${table.join("\n")}`);
+  // Orden que el 3D tiene que respetar (el del 2D): brillo (p98), halo (borde) y definición (contraste).
+  const d3 = (f: string) => delta("3d", f);
+  expect(d3("acrilico").p98, "acrílico = algodón (mismos niveles)").toBeCloseTo(0, 0);
+  for (const f of ["seda", "mohair", "lana-mohair", "algodon-lurex", "lurex"]) expect(d3(f).p98, `${f}: más destellos que el algodón`).toBeGreaterThan(0);
+  // La seda (brillo alto) va sobre el mohair y la alpaca (medio).
+  expect(d3("seda").p98, "seda: más destellos que el mohair y la alpaca").toBeGreaterThan(Math.max(d3("mohair").p98, d3("alpaca").p98));
+  expect(d3("lurex").p98, "100 % lurex brilla más que la mezcla 85/15").toBeGreaterThan(d3("algodon-lurex").p98);
+  // Lurex (revisión de `experto-tejido`, R4): brilla en puntos, no en general. A escala de esfera la mezcla 85/15 queda
+  // casi tan mate como el algodón (las chispas se apagan con la distancia y no se promedian como brillo). Aquí el 3D se
+  // aparta del 2D a propósito: el 2D dibuja el lurex como brillo general (p98 1,07 del algodón en 85/15 y 1,84 en 100 %).
+  const ratio3 = (f: string, k: "mean" | "p98") => metrics[`calib-3d-${f}`]![k] / metrics["calib-3d-algodon"]![k];
+  expect(ratio3("algodon-lurex", "mean"), "85/15 algodón y lurex: media cerca del algodón").toBeLessThanOrEqual(1.05);
+  expect(ratio3("algodon-lurex", "p98"), "85/15 algodón y lurex: destellos (p98) cerca del algodón").toBeLessThanOrEqual(1.1);
+  expect(d3("mohair").edge, "halo: mohair > alpaca").toBeGreaterThan(d3("alpaca").edge);
+  expect(d3("alpaca").edge, "halo: alpaca > 70/30").toBeGreaterThan(d3("lana-mohair").edge);
+  expect(d3("mohair").mean, "halo de frente: el mohair aclara el color (media) más que la alpaca").toBeGreaterThan(d3("alpaca").mean);
+  expect(d3("alpaca").edge, "halo: alpaca > algodón").toBeGreaterThan(0);
+  expect(d3("lana-mohair").edge, "halo: 70/30 > algodón").toBeGreaterThan(0);
+  expect(d3("mohair").contrast, "definición: el mohair difumina el punto").toBeLessThan(0);
 });
 
 /*

@@ -44,6 +44,7 @@ import {
   createYarnTable,
   spiralLean,
   stitchCavity,
+  stitchAtlasLayout,
   stitchFieldData,
   stitchHeightAt,
   stitchHeightField,
@@ -225,30 +226,34 @@ describe("campo de alturas del pb por el derecho (R3, referencia §1.2)", () => 
     assert.ok(at(ao, N, 0.5, 0.4) < crest - 0.1, "surco");
   });
 
-  it("texturas: normales RGBA y campo RG (cavidad y altura) del mismo tamaño, generados una vez por proceso", () => {
+  it("texturas: normales RGBA y campo RGBA (cavidad, altura y, desde R4, dirección de la hebra) del mismo tamaño (el atlas de R4), generados una vez por proceso", () => {
     const a = stitchFieldData(32, 0.37);
     const b = stitchFieldData(32, 0.37);
     assert.equal(b.ms, 0, "la segunda vez viene de la memoria");
     assert.equal(a.normals, b.normals);
     assert.equal(a.field, b.field);
     const field = createStitchFieldMap(32, 0.37);
-    assert.equal(field.format, THREE.RGFormat);
+    assert.equal(field.format, THREE.RGBAFormat);
     assert.equal(field.flipY, false);
     assert.equal(field.wrapS, THREE.RepeatWrapping);
-    assert.equal((field.image.data as Uint8Array).length, 32 * 32 * 2);
+    // R4: atlas de 32 de ancho por `rows` filas (punto, guardas y borde), con repeat.y = 32 / rows.
+    assert.equal(a.rows, stitchAtlasLayout(32).rows);
+    assert.equal((field.image.data as Uint8Array).length, 32 * a.rows * 4);
+    assert.equal(field.repeat.y, 32 / a.rows);
     assert.equal(STITCH_NORMAL_MAP_SIZE, 256);
     // En el fondo plano, la normal apunta hacia afuera de la tela y la altura del parallax es 0.
     const n = createStitchNormalMap(32).image.data as Uint8Array;
     const k = (Math.floor(0.45 * 32) * 32 + 0) * 4;
     assert.deepEqual([n[k], n[k + 1], n[k + 2]], [128, 128, 255]);
-    assert.equal((createStitchFieldMap(32).image.data as Uint8Array)[(Math.floor(0.45 * 32) * 32) * 2 + 1], 0);
+    assert.equal((createStitchFieldMap(32).image.data as Uint8Array)[(Math.floor(0.45 * 32) * 32) * 4 + 1], 0);
   });
 });
 
 describe("constantes de R3: cada cifra con su marca (regla de oro 6)", () => {
   it("las del pb, los cabos, la semilla y la deriva son supuestos con su pregunta de la referencia §5; las de cavidad y parallax, valores iniciales", () => {
     const src = readFileSync(new URL("../src/three/constants.ts", import.meta.url), "utf8");
-    const r3 = src.slice(src.indexOf("Relieve del punto bajo por el derecho (R3)"), src.indexOf("Claves de caché de programa"));
+    // Hasta la sección de R4 (que tiene su propia prueba en `r4-material.test.ts`).
+    const r3 = src.slice(src.indexOf("Relieve del punto bajo por el derecho (R3)"), src.indexOf("Material y halo (R4)"));
     const docs = r3.match(/\/\*\*[\s\S]*?\*\/\s*export const \w+/g) ?? [];
     assert.ok(docs.length >= 30, `${docs.length} constantes`);
     for (const raw of docs) {
@@ -256,9 +261,11 @@ describe("constantes de R3: cada cifra con su marca (regla de oro 6)", () => {
       const name = d.match(/export const (\w+)$/)![1]!;
       if (/^(PB_|PLY_|STITCH_SEED_|SPIRAL_LEAN)/.test(name)) {
         assert.match(d, /\(referencia-pb-3d §5,\s+preguntas?\s+\d/, name);
-        assert.match(d, /Supuesto, validar con fotos|Valor inicial, calibrar en R4 contra las fotos/, name);
+        assert.match(d, /Supuesto, validar con fotos|Valor inicial; validar con fotos \(referencia-pb-3d §5/, name);
       }
-      else assert.match(d, /Valor inicial, calibrar en R\d|Medición en el README/, name);
+      // R4 revisó las "calibrar en R4": las que no cambiaron quedan como "validar con fotos" (enmienda RR4-12).
+      else assert.match(d, /Valor inicial; validar con fotos \(referencia-pb-3d §5|Valor inicial, calibrar en R7|Medición en el README/, name);
+      assert.doesNotMatch(d, /calibrar en R4/, name);
     }
   });
 });
