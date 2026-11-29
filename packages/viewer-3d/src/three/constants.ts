@@ -43,7 +43,7 @@ export const RESERVE_GROWTH = 1.5;
 /** Largo de la tabla por lana: `LIMITS.maxYarns` del núcleo (32). */
 export const MAX_YARNS: number = LIMITS.maxYarns;
 
-// ---------------------------------------------------------------- Aspecto por fibra (sección 6b). Calibrar en T11c.
+// ---------------------------------------------------------------- Aspecto por fibra (sección 6b). Calibradas en T11c; revisadas en R4.
 
 /** Rugosidad del material base (aspecto neutro). */
 export const ROUGHNESS_BASE = 0.85;
@@ -134,7 +134,8 @@ export const PB_YARN_TO_STITCH_RATIO: number = RIM_YARN_TO_STITCH_RATIO;
 /**
  * Cuánto de la pendiente real (H × d) llega al mapa de normales. Con 1 (la pendiente física) las hebras se leían como
  * crestas de plástico duro en las capturas de `/dev/visor-3d`: la lana es blanda y el borde de la hebra se aplana. Valor
- * inicial, calibrar en R4 contra las fotos (referencia-pb-3d §5, pregunta 3).
+ * inicial; validar con fotos (referencia-pb-3d §5, pregunta 3). R4 no lo movió: sin fotos no hay contra qué medir la
+ * pendiente.
  */
 export const PB_NORMAL_SLOPE = 0.45;
 
@@ -151,14 +152,14 @@ export const PLY_LAY_DEG = 25;
 /**
  * Cavidad: cuánto oscurece la oclusión derivada del campo de alturas la luz **indirecta** (el entorno), como
  * `aoMapIntensity` de `three`: la difusa y, por `computeSpecularOcclusion`, también el reflejo del entorno. No toca la luz directa. Igual en el material extendido y en el base, así que no rompe
- * "neutro = base". Valor inicial, calibrar en R4.
+ * "neutro = base". Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const CAVITY_OCCLUSION_INTENSITY = 0.5;
-/** Radio, en anchos de punto, del promedio local con que se mide la cavidad (cuánto más bajo está un texel que su entorno). Valor inicial, calibrar en R4. */
+/** Radio, en anchos de punto, del promedio local con que se mide la cavidad (cuánto más bajo está un texel que su entorno). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CAVITY_RADIUS = 0.1;
-/** Ganancia de la cavidad local (diferencia con el promedio, en H). Valor inicial, calibrar en R4. */
+/** Ganancia de la cavidad local (diferencia con el promedio, en H). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CAVITY_GAIN = 2.5;
-/** Peso de la profundidad absoluta (lo que está cerca del fondo E0 queda en sombra). Valor inicial, calibrar en R4. */
+/** Peso de la profundidad absoluta (lo que está cerca del fondo E0 queda en sombra). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CAVITY_DEPTH_WEIGHT = 0.4;
 
 /**
@@ -173,7 +174,7 @@ export const STITCH_SEED_PHASE = 0.03;
 /**
  * La variación por punto y el parallax son parte del **aspecto por fibra**: escalan con
  * `smoothstep(0, FIBER_PRESENCE_RAMP, max(halo, brillo, definición))`. Con un aspecto neutro ("Colores planos" o fibra
- * desconocida) valen 0 y el material extendido sigue dando los píxeles del base (CA4-V8). Valor inicial, calibrar en R4.
+ * desconocida) valen 0 y el material extendido sigue dando los píxeles del base (CA4-V8). Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const FIBER_PRESENCE_RAMP = 0.25;
 
@@ -192,83 +193,169 @@ export const SPIRAL_LEAN_STITCHES_PER_ROUND = 0;
 export const PARALLAX_ENABLED = true;
 /** Pasos del parallax (búsqueda lineal más interpolación entre los dos últimos). Valor inicial, calibrar en R7. */
 export const PARALLAX_STEPS = 2;
-/** Desplazamiento máximo del parallax, en fracción del punto (acota la vista rasante). Valor inicial, calibrar en R4. */
+/** Desplazamiento máximo del parallax, en fracción del punto (acota la vista rasante). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const PARALLAX_MAX_OFFSET = 0.12;
-/** Profundidad del parallax respecto de la real ((cresta − fondo) × d). Valor inicial, calibrar en R4. */
+/** Profundidad del parallax respecto de la real ((cresta − fondo) × d). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const PARALLAX_DEPTH_SCALE = 0.6;
+
+// ---------------------------------------------------------------- Material y halo (R4)
+//
+// `docs/plan-realismo-3d.md` §3 R4. Las fotos de la usuaria (referencia-pb-3d §5) todavía no existen: cada cifra de esta
+// sección es un **valor inicial; validar con fotos (referencia-pb-3d §5)**, ajustado solo contra el orden entre fibras
+// del 2D (`/dev/fibras-2d`) y contra el color de la lana (ΔE2000). La prueba de `three.test.ts` exige la marca.
+
+/**
+ * Relieve propio del borde (deuda de R2): las dos hebras del borde (la "V acostada", referencia §1.1 y §4), H de su
+ * cresta. Igual que las patas de la V del punto. Valor inicial; validar con fotos (referencia-pb-3d §5, pregunta 5).
+ */
+export const RIM_STRAND_H = 0.75;
+/** Borde: centro de la hebra delantera alrededor del tubo (s, 0 abajo y ½ en el lomo) en el extremo abierto de la V (u = 1); la trasera es su espejo (1 − s). Valor inicial; validar con fotos (referencia-pb-3d §5, pregunta 5). */
+export const RIM_STRAND_CENTER_S = 0.27;
+/** Borde: cuánto se acercan las dos hebras al lomo hacia u = 0 (el vértice de la V acostada; el lado tampoco tiene fuente). Valor inicial; validar con fotos (referencia-pb-3d §5, pregunta 5). */
+export const RIM_STRAND_CONVERGE_S = 0.1;
+/** Borde: semiancho de cada hebra alrededor del tubo, en fracción del perímetro (cada una cubre casi la mitad del tubo). Valor inicial; validar con fotos (referencia-pb-3d §5, preguntas 4 y 5). */
+export const RIM_STRAND_HALF_S = 0.2;
+
+/**
+ * Interruptor de compilación del brillo a lo largo de la hebra y de los destellos (solo `"relief"`). Con GPU real no
+ * cuestan nada medible; con WebGL por software suman unos 5 a 10 ms al frame del fixture A aunque la lana no los use
+ * (las ramas se ejecutan enmascaradas). Se apaga con las mismas condiciones que el parallax (enmienda R3-9) o en la
+ * calidad baja de R7. Medición en el README ("Material y halo").
+ */
+export const FIBER_HIGHLIGHTS_ENABLED = true;
+
+/**
+ * Brillo a lo largo de la hebra: intensidad del especular anisotrópico (Kajiya y Kay) alineado con el eje local de la
+ * hebra, por `brillo` de la fibra. Se suma a la luz especular directa de la principal y el relleno. Valor inicial;
+ * validar con fotos (referencia-pb-3d §5).
+ */
+export const FIBER_STRAND_SPECULAR = 0.35;
+/** Exponente del lóbulo anisotrópico (más alto = franja de brillo más fina a lo largo de la hebra). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FIBER_STRAND_EXPONENT = 36;
+
+/**
+ * Destellos de lurex o hilo metalizado: celdas por punto a lo ancho y a lo alto. Cada celda puede tener una chispa,
+ * con posición y faceta deterministas (semilla del punto y celda). Valor inicial; validar con fotos (referencia-pb-3d §5).
+ */
+export const SPARKLE_CELLS_U = 4;
+/** Destellos: celdas por punto a lo alto. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_CELLS_V = 3;
+/** Destellos: fracción de celdas con chispa = min(1, `metallic` × `SPARKLE_DENSITY`); con 15 % de lurex, 60 %. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_DENSITY = 4;
+/** Destellos: radio de la chispa en fracción de la celda. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_RADIUS = 0.16;
+/** Destellos: inclinación máxima de la faceta de cada chispa respecto de la normal (por eso brillan a distintos ángulos). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_TILT = 0.55;
+/** Destellos: exponente del brillo de la faceta (más alto = chispa más breve al girar). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_SHARPNESS = 220;
+/** Destellos: intensidad de la chispa (sobre la luz de la principal y el relleno). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const SPARKLE_INTENSITY = 2.5;
+
+/**
+ * Calidad de render por omisión. `"high"` agrega el pelaje por capas (halo ≥ `FUR_MIN_HALO`); hasta R7 (selector de
+ * calidad) nadie la pide en la aplicación. Medición en el README ("Material y halo").
+ */
+export const RENDER_QUALITY: "standard" | "high" = "standard";
+/** Pelaje por capas: halo mínimo de la lana (mohair puro, 1; alpaca, 0,5; la mezcla 70/30 con mohair, 0,3, no). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_MIN_HALO = 0.5;
+/** Pelaje: capas con halo = `FUR_MIN_HALO`. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_SHELLS_MIN = 3;
+/** Pelaje: capas con halo 1 (el tope: cada capa es un dibujo más de la pieza). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_SHELLS_MAX = 6;
+/** Pelaje: largo del pelo en anchos de punto (la capa de afuera). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_LENGTH_STITCHES = 0.26;
+/** Pelaje: celdas de pelo por punto a lo ancho (a lo alto, las mismas por h/w). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_STRANDS_PER_STITCH = 10;
+/** Pelaje: radio del pelo en la capa de adentro, en fracción de la celda (se afina hacia afuera). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_STRAND_RADIUS = 0.26;
+/** Pelaje: cuánto se aclaran las puntas (el halo del mohair se ve más claro que la hebra). Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FUR_TIP_LIGHTEN = 0.3;
+
+/**
+ * A/B del material físico (`MeshPhysicalMaterial` con `sheen`, variante `"sheen"` de `setMaterialVariant`): intensidad
+ * del `sheen` con halo 1 (reemplaza el borde de Fresnel en esa variante). Valor inicial; validar con fotos
+ * (referencia-pb-3d §5).
+ */
+export const PHYSICAL_SHEEN_HALO = 1;
+/** A/B del material físico: `sheenRoughness`. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const PHYSICAL_SHEEN_ROUGHNESS = 0.5;
 
 /** Claves de caché de programa explícitas, una por nivel de detalle (enmienda V-2). */
 export const PROGRAM_CACHE_KEYS = Object.freeze({ relief: "loopita-fiber-relief", smooth: "loopita-fiber-smooth" } as const);
 
-// ---------------------------------------------------------------- Escena e iluminación (R1). Valor inicial, calibrar en R4.
+// ---------------------------------------------------------------- Escena e iluminación (R1). Revisadas en R4.
 //
-// Ninguna de estas constantes cambia la malla ni el documento. Todas son **valor inicial, calibrar en R4** contra
-// las fotos de muestras de R0 (`docs/referencia-pb-3d.md`, sección 5), con `catalogo-lanas` y `experto-tejido`.
+// Ninguna de estas constantes cambia la malla ni el documento. R1 las dejó como "valor inicial, calibrar en R4" contra
+// las fotos de R0; las fotos todavía no existen, así que R4 midió lo que se podía medir sin ellas (color percibido contra
+// el hex de la lana, orden entre fibras contra el 2D) y las que no cambiaron quedan como **valor inicial; validar con
+// fotos (referencia-pb-3d §5)** (enmienda RR4-12).
 
 /**
  * Intensidad del entorno (`scene.environmentIntensity`) con `RoomEnvironment` filtrado por `PMREMGenerator`. Es lo que más
- * pesa en el brillo de la pieza: con 0,55 (y la principal en 1,5) el crudo salía casi blanco. Calibrado contra `main` el 2026-11-28 (enmienda R1-14: color medio de la pieza a ΔE2000 ≤ 3 del visor anterior). Valor inicial,
- * calibrar en R4.
+ * pesa en el brillo de la pieza: con 0,55 (y la principal en 1,5) el crudo salía casi blanco. R1-14 la calibró contra el
+ * visor anterior (0,3). **R4 la recalibró contra el color de la lana** (enmienda RR4-9): las tres intensidades × 1,35
+ * (0,3 / 0,8 / 0,3 → 0,4 / 1,08 / 0,4) bajan el ΔE2000 medio del color de cada parte contra su hex de 7,55 a unos 4,6
+ * con ACES (AgX daba 9,9 a 10,4 con cualquier exposición). Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
-export const ENVIRONMENT_INTENSITY = 0.3;
+export const ENVIRONMENT_INTENSITY = 0.4;
 /**
  * Lado de cada cara del cubo con que `PMREMGenerator.fromScene` dibuja el `RoomEnvironment` (three usa 256). Con la
  * rugosidad alta de la lana el entorno se ve muy desenfocado, así que 64 alcanza, y generarlo cuesta 16 veces menos:
  * con WebGL por software (la CI), 256 dejaba unos 2 s de trabajo de GPU que caían sobre una de las primeras
- * ediciones. Valor inicial, calibrar en R4.
+ * ediciones. Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const ENVIRONMENT_SIZE = 64;
-/** Desenfoque (sigma, en radianes) con que `PMREMGenerator.fromScene` filtra el `RoomEnvironment`. Valor inicial, calibrar en R4. */
+/** Desenfoque (sigma, en radianes) con que `PMREMGenerator.fromScene` filtra el `RoomEnvironment`. Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const ENVIRONMENT_BLUR_SIGMA = 0.04;
 
 /**
  * Luz principal (`DirectionalLight`) **fija en el mundo**, no pegada a la cámara: dirección desde la que llega,
  * en coordenadas del mundo (+y arriba; la cámara de inicio mira desde +z, algo por encima). Arriba, a la derecha y
- * adelante de la vista de inicio. Valor inicial, calibrar en R4.
+ * adelante de la vista de inicio. Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const KEY_LIGHT_DIRECTION: readonly [number, number, number] = [0.45, 0.75, 0.55];
-/** Intensidad de la luz principal. Calibrado contra `main` el 2026-11-28 (enmienda R1-14: color medio de la pieza a ΔE2000 ≤ 3 del visor anterior). Valor inicial, calibrar en R4. */
-export const KEY_LIGHT_INTENSITY = 0.8;
+/** Intensidad de la luz principal. R1-14: 0,8 contra el visor anterior; R4 (RR4-9): × 1,35 contra el hex de la lana. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const KEY_LIGHT_INTENSITY = 1.08;
 /**
  * Luz de relleno (`DirectionalLight`), también fija: llega del lado opuesto a la principal (atrás, a la izquierda y
- * un poco desde arriba), para que el lado de atrás no quede negro. Valor inicial, calibrar en R4.
+ * un poco desde arriba), para que el lado de atrás no quede negro. Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const FILL_LIGHT_DIRECTION: readonly [number, number, number] = [-0.6, 0.3, -0.7];
-/** Intensidad de la luz de relleno. Calibrado contra `main` el 2026-11-28 (enmienda R1-14: color medio de la pieza a ΔE2000 ≤ 3 del visor anterior). Valor inicial, calibrar en R4. */
-export const FILL_LIGHT_INTENSITY = 0.3;
+/** Intensidad de la luz de relleno. R1-14: 0,3 contra el visor anterior; R4 (RR4-9): × 1,35 contra el hex de la lana. Valor inicial; validar con fotos (referencia-pb-3d §5). */
+export const FILL_LIGHT_INTENSITY = 0.4;
 
-/** Lado, en texeles, de la textura de la sombra de contacto (como máximo 256, plan R1). Valor inicial, calibrar en R4. */
+/** Lado, en texeles, de la textura de la sombra de contacto (como máximo 256, plan R1). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CONTACT_SHADOW_RESOLUTION = 256;
 /**
  * Cuánto tiempo sin ediciones de forma (ms) espera el horneado de la sombra antes de rehacerse (enmienda R1-15): una
  * ráfaga de ediciones se junta en un horneado al final, y la GPU no lo hace mientras la usuaria escribe (en la CI,
- * con WebGL por software, el horneado de 60.900 puntos por tecla demoraba la respuesta del editor). Valor inicial,
- * calibrar en R4.
+ * con WebGL por software, el horneado de 60.900 puntos por tecla demoraba la respuesta del editor). Valor inicial; validar con fotos
+ * (referencia-pb-3d §5).
  */
 export const CONTACT_SHADOW_SETTLE_MS = 600;
 /**
  * Tope de espera (ms) del horneado diferido de la sombra después de una edición (`requestIdleCallback`, enmienda
- * R1-15): si el hilo no queda libre antes, se hornea igual. Valor inicial, calibrar en R4.
+ * R1-15): si el hilo no queda libre antes, se hornea igual. Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const CONTACT_SHADOW_IDLE_TIMEOUT_MS = 1000;
-/** Opacidad máxima de la sombra de contacto (donde la pieza toca el suelo). Valor inicial, calibrar en R4. */
+/** Opacidad máxima de la sombra de contacto (donde la pieza toca el suelo). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CONTACT_SHADOW_OPACITY = 0.5;
-/** Desenfoque de cada una de las dos pasadas (horizontal y vertical), en texeles. Valor inicial, calibrar en R4. */
+/** Desenfoque de cada una de las dos pasadas (horizontal y vertical), en texeles. Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CONTACT_SHADOW_BLUR_TEXELS = 3;
-/** Lado del plano de la sombra respecto de la huella de la pieza en el suelo (deja margen al desenfoque). Valor inicial, calibrar en R4. */
+/** Lado del plano de la sombra respecto de la huella de la pieza en el suelo (deja margen al desenfoque). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CONTACT_SHADOW_SPREAD = 1.6;
-/** Alcance hacia arriba de la sombra, en radios de la esfera que envuelve la escena: lo que está más alto no oscurece. Valor inicial, calibrar en R4. */
+/** Alcance hacia arriba de la sombra, en radios de la esfera que envuelve la escena: lo que está más alto no oscurece. Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CONTACT_SHADOW_REACH = 0.8;
-/** Cuánto baja el plano bajo el punto más bajo de la pieza, en radios (evita que el plano parpadee con la base plana). Valor inicial, calibrar en R4. */
+/** Cuánto baja el plano bajo el punto más bajo de la pieza, en radios (evita que el plano parpadee con la base plana). Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const CONTACT_SHADOW_FLOOR_OFFSET = 0.004;
 
 /**
  * Sombras propias (`shadowMap` de `three`), **apagadas** (ADR 0010: sin sombras en la v1). Con `true`, la luz
  * principal proyecta y las piezas reciben; el mapa se rehace solo cuando cambia la geometría (`autoUpdate = false`),
- * porque la luz es fija. Encenderlas cambia los programas: se mide antes (R4 o R7). Valor inicial, calibrar en R4.
+ * porque la luz es fija. Encenderlas cambia los programas: se mide antes (R4 o R7). Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const SHADOW_MAP_ENABLED = false;
-/** Lado del mapa de sombras cuando `SHADOW_MAP_ENABLED`. Valor inicial, calibrar en R4. */
+/** Lado del mapa de sombras cuando `SHADOW_MAP_ENABLED`. Valor inicial; validar con fotos (referencia-pb-3d §5). */
 export const SHADOW_MAP_SIZE = 1024;
 
 /**
@@ -276,7 +363,7 @@ export const SHADOW_MAP_SIZE = 1024;
  * `"aces"` y `"agx"` fijan `ACESFilmicToneMapping` o `AgXToneMapping` al montar y lo restauran en `dispose`.
  * Nota para R4: comparar ACES (más contraste, satura y corre los rojos hacia el naranjo en las luces altas) con AgX
  * (conserva mejor el tono de lanas saturadas, algo más plano) contra las fotos de R0, con la misma lana roja de la
- * calibración (`#BA222C`). Valor inicial, calibrar en R4.
+ * calibración (`#BA222C`). Valor inicial; validar con fotos (referencia-pb-3d §5).
  */
 export const TONE_MAPPING: "canvas" | "aces" | "agx" = "canvas";
 

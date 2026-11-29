@@ -57,6 +57,26 @@ export const RIM_MITER_CLEARANCE = 1;
 export const RIM_MAX_BEND_COS = Math.cos((135 * Math.PI) / 180);
 
 /**
+ * uv del borde (R4, relieve propio del borde): el tubo no repite el campo del punto. Su v vive **fuera** de [0, 1] (la
+ * del punto), en el tramo del atlas de texturas que tiene el campo del borde (`three/stitch-field.ts`,
+ * `stitchAtlasLayout`): `v = 1 + RIM_UV_GUARD + RIM_UV_SPAN × (RIM_UV_EDGE + (1 − 2 · RIM_UV_EDGE) × s)`, con `s` de 0 a 1
+ * alrededor del tubo por largo de arco (0 abajo, donde el tubo entra en la tela; ½ en el lomo). Es la marca que ya
+ * distinguía al borde (sus vértices son los únicos con v > 1), ahora sin ambigüedad: v > 1 + `RIM_UV_GUARD`.
+ *
+ * - `RIM_UV_GUARD`: fracción del alto del punto que separa el punto del borde en el atlas (la guarda que lee el parallax
+ *   cuando se pasa del tope del punto; tiene que ser mayor que `PARALLAX_MAX_OFFSET`).
+ * - `RIM_UV_SPAN`: alto del tramo del borde en el atlas, en altos del punto (a 256 px, 64 filas para todo el perímetro).
+ * - `RIM_UV_EDGE`: media fila del tramo (a 256 px), para que s = 0 y s = 1 caigan en el centro de la primera y la última
+ *   fila (que son la misma) y el filtro no mezcle el borde con la guarda.
+ */
+export const RIM_UV_GUARD = 0.125;
+export const RIM_UV_SPAN = 0.25;
+export const RIM_UV_EDGE = 1 / 128;
+
+/** v de la uv del borde para la fracción `s` (0 a 1) alrededor del tubo. */
+export const rimUvV = (s: number): number => 1 + RIM_UV_GUARD + RIM_UV_SPAN * (RIM_UV_EDGE + (1 - 2 * RIM_UV_EDGE) * s);
+
+/**
  * Cuánto se mete en el trozo, a lo largo de su tangente, la sección del inglete de un límite con quiebre de coseno
  * `cosAlpha` (entre las tangentes de los dos trozos), para un tubo de semigrosor `half` (el semieje mayor). Es el
  * mismo inglete de `writeRim`: estiramiento `1 / max(½, cos(α/2))` a lo largo de la dirección del quiebre.
@@ -147,7 +167,7 @@ export interface RimBuffers {
   faceStitch: Uint32Array;
 }
 
-/** Medidas del borde: `d` (diámetro de la hebra), `w` (ancho del punto) y `h` (alto de la vuelta), en cm. */
+/** Medidas del borde: `d` (diámetro de la hebra), `w` (ancho del punto) y `h` (alto de la vuelta; sin uso desde R4), en cm. */
 export interface RimMetrics {
   d: number;
   w: number;
@@ -255,7 +275,7 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
   let ix = start.ix;
   const { d } = metrics;
   const w = metrics.w > 0 ? metrics.w : d;
-  const h = metrics.h > 0 ? metrics.h : w;
+  // `metrics.h` (alto de la vuelta) ya no entra en la uv: desde R4 la v del tubo es la fracción del perímetro.
   const an = (RIM_DEPTH_YARNS * d) / 2;
   const am = (RIM_HEIGHT_YARNS * d) / 2;
   const pinch = RIM_PINCH_YARNS * d;
@@ -346,14 +366,15 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
   const putSection = (s: Section, u: number, y: number, lp: number): number => {
     const first = v;
     const [a, c] = axes(u);
-    // v crece con el largo de arco desde abajo (donde el tubo entra en la tela), por afuera y hacia arriba,
-    // en la misma escala que el punto (1 = alto de la vuelta): el relieve no se estira sobre el tubo.
+    // v crece con el largo de arco desde abajo (donde el tubo entra en la tela), por afuera y hacia arriba, en la
+    // fracción del perímetro (R4): el tramo del borde del atlas tiene su propio campo (las hebras de la "V acostada").
     const arc = arcsFor(a, c);
+    const total = arc[RING - 1]! > 0 ? arc[RING - 1]! : 1;
     for (let k = 0; k < RING; k++) {
       place(s, a * COS[k]!, c * SIN[k]!);
       const al = alpha[k]!;
       const be = beta[k]!;
-      putVertex(tmp[0]!, tmp[1]!, tmp[2]!, s.n[0] * al + s.m[0] * be, s.n[1] * al + s.m[1] * be, s.n[2] * al + s.m[2] * be, u, 1 - c / h + arc[k]! / h, y, lp);
+      putVertex(tmp[0]!, tmp[1]!, tmp[2]!, s.n[0] * al + s.m[0] * be, s.n[1] * al + s.m[1] * be, s.n[2] * al + s.m[2] * be, u, rimUvV(arc[k]! / total), y, lp);
     }
     return first;
   };
@@ -364,12 +385,13 @@ export function writeRim(b: RimBuffers, start: { v: number; ix: number }, paths:
     const nx = s.t[0] * outward;
     const ny = s.t[1] * outward;
     const nz = s.t[2] * outward;
-    const center = putVertex(s.c[0], s.c[1], s.c[2], nx, ny, nz, s.u, 1, y, lp);
+    // La tapa es un disco plano en el extremo del tubo: toma la mitad del medio del tramo del borde (s de ¼ a ¾).
+    const center = putVertex(s.c[0], s.c[1], s.c[2], nx, ny, nz, s.u, rimUvV(0.5), y, lp);
     for (let k = 0; k < SEG; k++) {
       const x = a * COS[k]!;
       const z = c * SIN[k]!;
       place(s, x, z);
-      putVertex(tmp[0]!, tmp[1]!, tmp[2]!, nx, ny, nz, s.u + x / w, 1 + z / h, y, lp);
+      putVertex(tmp[0]!, tmp[1]!, tmp[2]!, nx, ny, nz, s.u + x / w, rimUvV(0.5 + (0.25 * z) / (c > 0 ? c : 1)), y, lp);
     }
     // (C, Rk, Rk+1) mira hacia −t con este marco (n × m = −t): sirve para el inicio; el final va al revés.
     for (let k = 0; k < SEG; k++) {

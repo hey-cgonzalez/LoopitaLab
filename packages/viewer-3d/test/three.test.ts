@@ -206,12 +206,16 @@ describe("tabla por lana en uniformes (sección 6b)", () => {
     const n1 = writeLooks(t, [{ hex: "#FFFFFF", halo: 1, sheen: 0.5, definition: 2 }]);
     assert.ok(n1 >= 1);
     assert.deepEqual(Array.from(t.color.value.subarray(0, 3)), [1, 1, 1]);
-    assert.deepEqual(Array.from(t.look.value.subarray(0, 3)), [1, 0.5, 1]);
+    // R4: 4 valores por lana; el metalizado omitido vale 0.
+    assert.equal(t.look.value.length, 32 * 4);
+    assert.deepEqual(Array.from(t.look.value.subarray(0, 4)), [1, 0.5, 1, 0]);
     assert.equal(writeLooks(t, [{ hex: "#FFFFFF", halo: 1, sheen: 0.5, definition: 2 }]), 0, "lo mismo no cambia nada");
     const c = new THREE.Color("#BA222C");
     assert.equal(writeLooks(t, [{ hex: "#FFFFFF", halo: 1, sheen: 0.5, definition: 1 }], { yarn: 0, look: { hex: "#BA222C", halo: 0, sheen: 0, definition: 0 } }), 1);
     assert.ok(Math.abs(t.color.value[0]! - c.r) < 1e-6);
-    assert.deepEqual(Array.from(t.look.value.subarray(0, 3)), [0, 0, 0]);
+    assert.deepEqual(Array.from(t.look.value.subarray(0, 4)), [0, 0, 0, 0]);
+    assert.equal(writeLooks(t, [{ hex: "#FFFFFF", halo: 1, sheen: 0.5, definition: 1, metallic: 0.15 }]), 1, "el metalizado cuenta como cambio");
+    assert.ok(Math.abs(t.look.value[3]! - 0.15) < 1e-6);
   });
 });
 
@@ -340,7 +344,7 @@ describe("escena e iluminación (R1)", () => {
   const contactRenders = (calls: ReturnType<typeof fakeGl>["calls"]) => calls.filter((c) => (c.name === "render" || c.name === "setRenderTarget") && c.renderTarget?.texture.name.startsWith("loopita-contact"));
   const byName = (scene: THREE.Scene, name: string) => scene.getObjectByName(name) as THREE.Mesh | THREE.DirectionalLight | undefined;
 
-  it("constantes nuevas: valores iniciales, sombras propias apagadas y tone mapping sin tocar", () => {
+  it("constantes nuevas: valores iniciales (por validar con fotos), sombras propias apagadas y tone mapping sin tocar", () => {
     assert.equal(SHADOW_MAP_ENABLED, false);
     assert.equal(TONE_MAPPING, "canvas");
     assert.ok(CONTACT_SHADOW_RESOLUTION <= 256);
@@ -350,7 +354,12 @@ describe("escena e iluminación (R1)", () => {
     const r1 = src.slice(src.indexOf("Escena e iluminación (R1)"));
     const docs = (r1.match(/\/\*\*[\s\S]*?\*\/\s*export const \w+/g) ?? []).filter((d) => !d.endsWith("SCENERY_PROGRAM_NAMES"));
     assert.ok(docs.length >= 12);
-    for (const d of docs) assert.match(d, /calibrar en R4/, d);
+    // R4 revisó las "calibrar en R4" (enmienda RR4-12): sin fotos, quedan como "validar con fotos".
+    for (const raw of docs) {
+      const d = raw.replace(/\s*\n\s*\*\s*/g, " ");
+      assert.match(d, /[Vv]alor inicial; validar con fotos \(referencia-pb-3d §5/, d);
+      assert.doesNotMatch(d, /calibrar en R4/, d);
+    }
   });
 
   it("contactShadowLayout: plano cuadrado bajo la huella, debajo del punto más bajo; nulo sin caja", () => {

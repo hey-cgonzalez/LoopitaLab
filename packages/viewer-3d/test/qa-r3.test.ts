@@ -23,6 +23,9 @@ import { buildPartMesh, buildScene, seedSalt, stitchSeed, type PartMesh } from "
 import { meshLayoutOf } from "../src/mesh.ts";
 import {
   FIBER_PRESENCE_RAMP,
+  LOOK_STRIDE,
+  atlasNormalFrames,
+  buildStitchAtlas,
   createFiberMaterial,
   createStitchFieldMap,
   createStitchNormalMap,
@@ -109,10 +112,16 @@ describe("QA R3: caché del campo por proceso compartida entre renderers", () =>
     one.r.dispose();
     assert.equal(otherDisposed, false, "liberar un visor no libera las texturas del otro");
     // Nadie escribió los datos compartidos: son los de generarlos de nuevo.
+    // R4: los datos son el atlas (punto, guardas y borde); el tramo del punto sigue siendo el campo de siempre.
     const n = shared.size;
     const h = stitchHeightField(n);
-    assert.deepEqual(shared.normals, normalsFromHeights(h, n));
-    assert.deepEqual(shared.field, fieldBytes(h, stitchCavity(h, n), n));
+    const fresh = buildStitchAtlas(n);
+    assert.ok(Buffer.from(shared.normals).equals(Buffer.from(fresh.normals)), "normales iguales a generarlas de nuevo");
+    assert.ok(Buffer.from(shared.field).equals(Buffer.from(fresh.field)), "campo igual a generarlo de nuevo");
+    const frames = atlasNormalFrames(fresh.layout);
+    assert.ok(Buffer.from(shared.normals.subarray(0, n * n * 4)).equals(Buffer.from(normalsFromHeights(h, n, undefined, n, undefined, frames.stitch))));
+    const rg = fieldBytes(h, stitchCavity(h, n), n);
+    for (let i = 0; i < n * n; i += 97) assert.deepEqual([shared.field[i * 4], shared.field[i * 4 + 1]], [rg[i * 2], rg[i * 2 + 1]]);
     // Un visor nuevo después de liberar el primero sigue leyendo de la memoria.
     const three = mount();
     assert.equal(three.r.stats().stitchFieldMs, 0);
@@ -193,9 +202,10 @@ describe("QA R3: sombreador del relieve", () => {
       const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
       return t * t * (3 - 2 * t);
     };
-    for (let i = 0; i < table.look.value.length / 3; i++) {
-      const [x, y, z] = [table.look.value[i * 3]!, table.look.value[i * 3 + 1]!, table.look.value[i * 3 + 2]!];
-      assert.equal(smoothstep(0, FIBER_PRESENCE_RAMP, Math.max(x, y, z)), 0, `lana ${i}`);
+    // R4: la tabla lleva 4 valores por lana (halo, brillo, definición y metalizado), y la presencia mira los cuatro.
+    for (let i = 0; i < table.look.value.length / LOOK_STRIDE; i++) {
+      const [x, y, z, w] = [0, 1, 2, 3].map((k) => table.look.value[i * LOOK_STRIDE + k]!);
+      assert.equal(smoothstep(0, FIBER_PRESENCE_RAMP, Math.max(x!, y!, z!, w!)), 0, `lana ${i}`);
     }
     assert.ok(FIBER_PRESENCE_RAMP > 0 && FIBER_PRESENCE_RAMP <= 1);
     assert.equal(smoothstep(0, FIBER_PRESENCE_RAMP, FIBER_PRESENCE_RAMP), 1);

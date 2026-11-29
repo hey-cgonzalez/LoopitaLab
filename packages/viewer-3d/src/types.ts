@@ -21,6 +21,10 @@ export interface SurfaceLook {
   sheen: number;
   /** 0 a 1. */
   definition: number;
+  /**
+   * Fracción metalizada de la lana (lurex), 0 a 1 (R4: destellos). Opcional: sin el campo, 0. Con "Colores planos", 0.
+   */
+  metallic?: number;
 }
 
 /** Nivel de detalle (sección 6). La malla pura es la misma en los dos: lo decide el backend. */
