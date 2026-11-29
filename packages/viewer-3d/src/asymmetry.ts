@@ -21,9 +21,12 @@ import { TWO_PI, ringTurn } from "./geometry.ts";
 export const ASYM_GAIN = 1;
 /**
  * Umbral suave, en puntos: `A' = A × max(0, |A| − ASYM_MIN_EXCESS) / |A|`. Quita el ruido de redondeo y los aumentos
- * sueltos sin saltos al cruzarlo. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 13).
+ * sueltos sin saltos al cruzarlo. **1 y no el 2 del ADR** (medido en R5): con aumentos repartidos de forma pareja el
+ * exceso queda en 0,09 puntos o menos (fixture A, escenario de referencia: la hélice tuerce un poco los ángulos), un
+ * aumento suelto da 1, y un hocico con 3 aumentos en media vuelta da de 1,0 a 1,7: con 2 no se torcía nunca. Supuesto,
+ * validar con fotos (referencia-pb-3d §5, pregunta 13).
  */
-export const ASYM_MIN_EXCESS = 2;
+export const ASYM_MIN_EXCESS = 1;
 /** Tope del corrimiento por vuelta, en altos de la vuelta. Supuesto, validar con fotos (referencia-pb-3d §5, pregunta 13). */
 export const ASYM_MAX_STEP_RATIO = 0.5;
 
