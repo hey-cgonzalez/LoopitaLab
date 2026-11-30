@@ -159,6 +159,19 @@ Para la usuaria. En todas: lana de color claro y liso (sin pelusa, sin jaspeado)
 8. **Aumentos del disco.** Discos con 6, 7 y 8 aum por vuelta, de varias vueltas, sobre una mesa. Pregunta: ¿cuál queda plano y cuál ondula? (Es la base para decidir la tolerancia de las advertencias).
 9. **Inside out.** Una pieza que se tejió por dentro, antes y después de darla vuelta. Pregunta: ¿cuántas vueltas se tejieron antes de darla vuelta? ¿Qué cara se ve afuera cuando no se da vuelta?
 
+### Relleno y asimetría (R5, [ADR 0015](adr/0015-relleno-visual-3d.md))
+
+Agregadas el 2026-11-29 a partir de la especificación de `experto-tejido` para R5. En todas: foto **sin relleno y con relleno**, **frontal y lateral**, con la regla de 15 cm al lado, en las mismas condiciones de luz y fondo de arriba. Anotar la categoría CYC, la aguja y el tipo de relleno (fibra sintética, bolitas, etc.).
+
+10. **Esfera de 24 p.** Una esfera de pb que llegue a 24 puntos y cierre (aumentos de 6 por vuelta hasta 24, vueltas de 24 y disminuciones de 6 hasta 6). Medir el diámetro y el alto, sin y con relleno. Pregunta: ¿cuánto crece el diámetro con el relleno (en %)? ¿Cambia el alto?
+11. **Tubo cerrado de 20 vueltas.** El tubo de 24 pb por 20 vueltas de la pregunta 1, cerrado por los dos extremos con disminuciones. Preguntas: ¿las tapas quedan planas o se abomban, y cuánto (en altos de vuelta)? ¿Las paredes se vuelven barril, y cuánto crece el diámetro en el medio? ¿El alto total se acorta o se alarga? ¿Se ve un abombado de cada vuelta entre sus líneas (festón) o solo uno general?
+12. **Firmeza y huecos.** ¿Cuánto rellena de costumbre (poco, firme, muy firme)? Una foto de acercamiento de la pieza muy firme. Pregunta: ¿se abren huecos entre los puntos y se ve el relleno? ¿Desde qué firmeza?
+13. **Pieza asimétrica.** Un hocico o una barriga con los aumentos de un solo lado, con el patrón escrito tal como lo tejió. Fotos frontal, lateral y desde arriba, sin y con relleno. Preguntas: ¿hacia qué lado se corre o se abulta la pieza? ¿Cuánto, en puntos o en cm, después de cuántas vueltas? ¿Se nota sin relleno?
+14. **Piezas cerradas que no se rellenan.** ¿Qué piezas que empiezan con anillo mágico y terminan cerradas deja sin relleno (orejas, aletas, colas)? Foto de una de ellas. Pregunta: ¿se aplasta, y queda plana o con algo de volumen?
+15. **Piezas que se rellenan y se cosen abiertas.** ¿Qué piezas rellena y cose con la última vuelta abierta (brazos, patas, cabezas)? Foto de una, sin y con relleno, de frente y del lado abierto. Pregunta: ¿cómo queda la boca abierta al rellenar (se abre, se mantiene)?
+16. **Esquina en hebra trasera.** Una base plana con una vuelta en hebra trasera (como el fondo de un cesto o de unos pies), rellena. Pregunta: ¿la esquina sigue marcada con el relleno o se redondea?
+17. **Cuándo rellena.** En una pieza cerrada, ¿en qué vuelta empieza a rellenar (cuántos puntos quedan) y si agrega relleno antes de cerrar del todo? Es para el modo tejiendo.
+
 Quedan "pendiente de validar por tejedora" sin cambios: signo de la deriva, la sección de alturas decrecientes y todas las cifras de H, posición y ancho de la sección 1.2.
 
 ## Fuentes

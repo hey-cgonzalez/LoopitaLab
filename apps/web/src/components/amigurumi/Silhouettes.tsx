@@ -36,11 +36,14 @@ export function Silhouettes({ pattern, reason }: { pattern: WrittenPattern; reas
             <span aria-hidden="true" className="text-tinta-suave">
               {measureText(s.heightCm, s.widthCm, s.assumed)}
             </span>
-            <span className="sr-only">{A.silueta(s.name, s.copies, rounds.get(s.partId) ?? 0, measureText(s.heightCm, s.widthCm, s.assumed))}</span>
+            <span className="sr-only">{A.silueta(s.name, s.copies, rounds.get(s.partId) ?? 0, measureText(s.heightCm, s.widthCm, s.assumed))} {VIEWER_3D_TEXTS.siluetaEtiqueta}.</span>
           </li>
         ))}
       </ul>
       <p className="text-sm text-tinta-suave">{VIEWER_3D_TEXTS.soloEn3d}</p>
+      <p className="text-sm text-tinta-suave" data-testid="silueta-sin-relleno">
+        {VIEWER_3D_TEXTS.siluetaSinRelleno}
+      </p>
     </div>
   );
 }

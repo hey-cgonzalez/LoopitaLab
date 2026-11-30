@@ -3,6 +3,7 @@
  * Sin dependencias de terceros: solo tipos de `@loopitalab/pattern-core`.
  */
 import type { Part, ShapeMetrics, WrittenPattern } from "@loopitalab/pattern-core";
+import type { StuffingState } from "./stuffing.ts";
 
 export type Vec3 = [number, number, number];
 
@@ -46,6 +47,28 @@ export interface PartMeshOptions {
    * esas; si nada coincide, arma desde cero. El resultado es siempre igual a armar desde cero.
    */
   reuse?: { mesh: PartMesh; fromRound: number };
+  /**
+   * Relleno estimado (R5, ADR 0015). Omitido = `"off"`: la función pura no infla salvo que se pida. Con `"auto"` se
+   * infla solo una pieza elegible (`stuffingEligibility`: cerrada y completa). `reuse` no se aplica si la malla vieja o
+   * la nueva está inflada.
+   */
+  stuffing?: "auto" | "off";
+}
+
+/**
+ * Forma de los anillos que usó la malla (R5, ADR 0015, sección 4): radio, altura y centro de cada anillo (con el relleno
+ * y la asimetría, si los hay), el estiramiento del meridiano y el estado del relleno. `surfaceFrame` y la escena la leen
+ * para que las anclas y `attach: "end"` caigan sobre la superficie dibujada. **Nunca sirve para medidas**: las medidas
+ * salen siempre de `partDimensions(profile)`, sin relleno.
+ */
+export interface RingShape {
+  r: Float64Array;
+  z: Float64Array;
+  cx: Float64Array;
+  cy: Float64Array;
+  /** Largo nuevo / largo de reposo de cada tramo del meridiano (1 sin relleno). Dato, no se dibuja en R5. */
+  stretch: Float64Array;
+  stuffing: StuffingState;
 }
 
 /** Valores de `PartMesh.loop` (hebra por la que se trabaja cada punto). */
@@ -86,6 +109,8 @@ export interface PartMesh {
    * `surfaceFrame` lo recibe con `{ mesh }` para que un ancla caiga sobre el punto de la malla.
    */
   ringPhase: Float64Array;
+  /** Forma de los anillos (R5); `null` en hileras. */
+  shape: RingShape | null;
   vertexCount: number;
   indexCount: number;
   bounds: { min: Vec3; max: Vec3 };
@@ -114,6 +139,11 @@ export interface SceneInput {
   metrics: (part: Part) => ShapeMetrics;
   /** Caché de la escena anterior, para reconstruir solo lo que cambió. Se consume: no reutilizarla dos veces. */
   previous?: SceneCache;
+  /**
+   * Preferencia de vista del relleno estimado (R5, ADR 0015). Omitido = `{ mode: "off" }`. La aplicación pasa la de
+   * `localStorage` (`"auto"` por omisión) y, en `offParts`, las partes que la usuaria pidió ver sin relleno en la sesión.
+   */
+  stuffing?: { mode: "auto" | "off"; offParts?: readonly string[] };
 }
 
 export interface SceneInstance {
@@ -169,4 +199,9 @@ export interface SceneResult {
   /** Puntos de la escena: Σ `roundStart.at(-1)` de la malla de cada instancia (G13). */
   stitchCount: number;
   updates: SceneUpdate[];
+  /**
+   * Estado del relleno de cada parte (una entrada por `id`, en el orden de `parts`), para la etiqueta "Relleno estimado"
+   * (visible si alguna está en `"inflated"`) y el interruptor por parte (R5).
+   */
+  stuffing: ReadonlyArray<{ partId: string; state: StuffingState }>;
 }

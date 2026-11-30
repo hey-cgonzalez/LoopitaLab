@@ -13,6 +13,7 @@ import { LIMITS, exceedsExpansionLimits, partExpansionWork, partProfile, type Pa
 import { surfaceFrame } from "./frame.ts";
 import { basis, eulerXYZ, finiteOr, identity, multiply, rotationX, rotationY, rotationZ, transformPoint, translation, type Mat4 } from "./mat4.ts";
 import { buildPartMesh, colorizePartMesh, reusedRoundsOf, shapeSignature } from "./mesh.ts";
+import type { StuffingEligibility, StuffingState } from "./stuffing.ts";
 import type { PartMesh, SceneCache, SceneInput, SceneInstance, SceneNote, SceneResult, SceneUpdate } from "./types.ts";
 
 /** Separación entre piezas ubicadas de forma automática, en cm. */
@@ -27,6 +28,10 @@ interface Entry {
   mesh: PartMesh;
   /** true si la parte pasa los topes de expansión y se armó vacía (T20-A1). */
   tooLarge: boolean;
+  /** Regla del relleno (R5) de esta forma: depende solo de la forma y de la construcción, no de las lanas. */
+  eligibility: StuffingEligibility;
+  /** Relleno efectivo con que se armó la malla: `"auto"` solo si se pidió y la parte es elegible (clave de la caché). */
+  stuffing: "auto" | "off";
 }
 
 /** Firma de una parte armada vacía: nunca coincide con la de una parte real, así que no se recolorea. */
@@ -64,6 +69,12 @@ export function buildScene(input: SceneInput): SceneResult {
   const updates: SceneUpdate[] = [];
   const notes: SceneNote[] = [];
   const assumed: string[] = [];
+  // R5: preferencia de vista del relleno. Omitida = "off" (la API pura no infla salvo que se pida).
+  const stuffMode = input.stuffing?.mode === "auto" ? "auto" : "off";
+  const offParts = new Set(Array.isArray(input.stuffing?.offParts) ? input.stuffing.offParts : []);
+  const requested = (id: string): "auto" | "off" => (stuffMode === "auto" && !offParts.has(id) ? "auto" : "off");
+  /** Clave efectiva: cambiar la preferencia rearma solo las partes cuyo estado cambia. */
+  const effective = (id: string, e: StuffingEligibility): "auto" | "off" => (e === "eligible" ? requested(id) : "off");
 
   // 1. Una malla por parte (con caché).
   // Defensa ante la bomba de expansión (T20-A1): una parte que pasa los topes del validador
@@ -84,7 +95,7 @@ export function buildScene(input: SceneInput): SceneResult {
     if (tooLarge) {
       const empty: Part = { ...part, rounds: [] };
       const profile = partProfile(empty, metrics);
-      entry = { part, metricsKey: mKey, yarnKey, signature: TOO_LARGE_SIGNATURE, profile, mesh: buildPartMesh(empty, yarnIds, profile), tooLarge };
+      entry = { part, metricsKey: mKey, yarnKey, signature: TOO_LARGE_SIGNATURE, profile, mesh: buildPartMesh(empty, yarnIds, profile), tooLarge, eligibility: "open-start", stuffing: "off" };
       updates.push({ partId: part.id, kind: "built", reusedRounds: 0 });
       notes.push({
         code: "PART_TOO_LARGE",
@@ -92,20 +103,24 @@ export function buildScene(input: SceneInput): SceneResult {
         partId: part.id,
         data: { work, max: LIMITS.maxExpansionWork },
       });
-    } else if (old && !old.tooLarge && old.part === part && old.metricsKey === mKey && old.yarnKey === yarnKey) {
+    } else if (old && !old.tooLarge && old.part === part && old.metricsKey === mKey && old.yarnKey === yarnKey && old.stuffing === effective(part.id, old.eligibility)) {
       entry = old;
       updates.push({ partId: part.id, kind: "kept" });
     } else {
       const signature = shapeSignature(part);
-      if (old && old.metricsKey === mKey && (old.signature ?? shapeSignature(old.part)) === signature) {
+      // Misma forma y misma muestra: misma regla del relleno (no depende de las lanas).
+      if (old && !old.tooLarge && old.metricsKey === mKey && (old.signature ?? shapeSignature(old.part)) === signature && old.stuffing === effective(part.id, old.eligibility)) {
         const range = colorizePartMesh(old.mesh, part, yarnIds);
-        entry = { part, metricsKey: mKey, yarnKey, signature, profile: old.profile, mesh: old.mesh, tooLarge: false };
+        entry = { part, metricsKey: mKey, yarnKey, signature, profile: old.profile, mesh: old.mesh, tooLarge: false, eligibility: old.eligibility, stuffing: old.stuffing };
         updates.push({ partId: part.id, kind: "recolored", from: range.from, to: range.to });
       } else {
         const profile = partProfile(part, metrics);
+        // Se pide lo que dice la preferencia; la malla aplica la regla (sin volver a pedir las vueltas al motor) y la
+        // devuelve en `shape.stuffing`. `reuse` se ignora si la malla vieja o la nueva está inflada (G12, ADR 0015, sección 4).
         const reuse = old && old.metricsKey === mKey ? { reuse: { mesh: old.mesh, fromRound: Number.MAX_SAFE_INTEGER } } : {};
-        const mesh = buildPartMesh(part, yarnIds, profile, reuse);
-        entry = { part, metricsKey: mKey, yarnKey, signature, profile, mesh, tooLarge: false };
+        const mesh = buildPartMesh(part, yarnIds, profile, { ...reuse, ...(requested(part.id) === "auto" ? { stuffing: "auto" as const } : {}) });
+        const eligibility = eligibilityFromState(mesh.shape?.stuffing ?? "panel");
+        entry = { part, metricsKey: mKey, yarnKey, signature, profile, mesh, tooLarge: false, eligibility, stuffing: effective(part.id, eligibility) };
         updates.push({ partId: part.id, kind: "built", reusedRounds: reusedRoundsOf(mesh) });
       }
     }
@@ -192,7 +207,7 @@ export function buildScene(input: SceneInput): SceneResult {
     const rot = at.rotationDeg ?? [0, 0, 0];
     // Giro en el marco del ancla: [0] sobre la normal, [1] sobre la tangente, [2] sobre el meridiano.
     const local = multiply(multiply(rotationZ(finiteOr(rot[0])), rotationX(finiteOr(rot[1]))), rotationY(finiteOr(rot[2])));
-    const attach = at.attach === "start" ? identity() : multiply(rotationX(180), translation(0, 0, -s.entry.profile.heightCm));
+    const attach = at.attach === "start" ? identity() : multiply(rotationX(180), endTranslation(s.entry));
     const m = multiply(multiply(multiply(hostMatrix, translation(o[0]!, o[1]!, o[2]!)), multiply(basis(frame.tangent, frame.meridian, frame.normal), local)), attach);
     s.matrix = m;
     s.placed = true;
@@ -209,7 +224,26 @@ export function buildScene(input: SceneInput): SceneResult {
 
   const cache = Object.freeze({ __sceneCache: true as const });
   STATE.set(cache, next);
-  return { instances, cache, notes, stitchCount, updates };
+  const stuffing: Array<{ partId: string; state: StuffingState }> = [];
+  for (const [partId, e] of next) stuffing.push({ partId, state: e.mesh.shape?.stuffing ?? (e.profile.kind === "panel" ? "panel" : e.eligibility === "eligible" ? "off" : e.eligibility) });
+  return { instances, cache, notes, stitchCount, updates, stuffing };
+}
+
+/**
+ * `attach: "end"` (R5, ADR 0015, sección 4): lleva el **centro del último anillo dibujado** (`mesh.shape`: con el relleno
+ * y el centro corrido) al origen, para que quede en el ancla. Sin forma (hileras), el alto del perfil, como antes. Sin
+ * relleno ni asimetría, `z` del último anillo es `profile.heightCm` (el mismo valor).
+ */
+/** La regla, leída del estado que devolvió la malla: `off`, `inflated` y `unstable` son de una pieza elegible. */
+const eligibilityFromState = (s: StuffingState): StuffingEligibility => (s === "off" || s === "inflated" || s === "unstable" ? "eligible" : s);
+
+function endTranslation(e: Entry): Mat4 {
+  const shape = e.mesh.shape;
+  const J = shape ? shape.z.length - 1 : -1;
+  if (!shape || J < 0) return translation(0, 0, -e.profile.heightCm);
+  const cx = shape.cx[J]!;
+  const cy = shape.cy[J]!;
+  return translation(cx !== 0 ? -cx : 0, cy !== 0 ? -cy : 0, -shape.z[J]!);
 }
 
 function worldMaxX(m: Mat4, mesh: PartMesh): number {

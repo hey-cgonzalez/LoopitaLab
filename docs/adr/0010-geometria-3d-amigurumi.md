@@ -1021,3 +1021,18 @@ Si las fotos mueven estas cifras, se cambian las constantes con una enmienda cor
 - **RR4-Q1 y RR4-Q2 cerrados** (`c3a73a5`) con sus pruebas; RR4-Q3 queda como limitación de borradores.
 - **Torsión en tramos invertidos** (RR4-Q3): es una limitación aceptada para borradores, acotada por prueba.
 - **Equipo de referencia sin medir** (sigue de T12): todas las cifras son del M1.
+
+## Enmiendas por R5: relleno estimado y asimetría (2026-11-29)
+
+Registradas por `arquitecto` con la implementación de la fase R5 (rama `render-3d/r5-relleno`, desde `main` en `3bcc59f`). La decisión y sus enmiendas (R5-1 a R5-14, RR5-Q1 a RR5-Q9) están en el [ADR 0015](0015-relleno-visual-3d.md); aquí solo se registra lo que cambia en los contratos de este ADR. **Sin `stuffing: "auto"`, ninguna malla cambia**: con la preferencia en `"off"` (y en la API pura por omisión) todo patrón da los mismos bits que `3bcc59f`, porque la asimetría solo se aplica a piezas infladas (ADR 0015, R5-6 y R5-7). La forma B ("simulación física") sigue descartada: el inflado es una capa determinista sobre la forma A, la puerta que este ADR dejó abierta.
+
+| Contrato | Antes | Con R5 |
+|---|---|---|
+| **G7** (después de R2-5) | La malla parcial con `limit` es prefijo exacto de la completa | **Se compara con la completa armada con `stuffing: "off"`.** Con `limit` antes del último punto la pieza nunca se infla, y por eso tampoco tiene asimetría. Las excepciones de R2-5 (borde y remate) no cambian |
+| **G11** (como R2-6) | `bounds` ≈ `partDimensions` | **Vale con `stuffing: "off"`** (sin relleno no hay asimetría). Con relleno, `bounds` queda dentro de `partDimensions` ± (alto de una vuelta + `INFLATE_MAX_RADIAL_GAIN` × radio máximo + max \|o\| + d del borde) en ancho, y el alto se informa (R5-S5). **Las medidas que ve la usuaria salen siempre de `partDimensions(profile)`**, nunca de la malla inflada, y se rotulan "sin relleno" |
+| **`attach: "end"`** (sección 4) | Traslada por `profile.heightCm` | **Lleva al ancla el centro del último anillo de `mesh.shape`** (`cx`, `cy`, `z`, inflado si la pieza lo está); sin `shape` (hileras), `profile.heightCm`. Sin relleno es el mismo valor de antes |
+| **`PartMesh`** (sección 9) | — | Gana **`shape: RingShape \| null`** (`r`, `z`, `cx`, `cy`, `stretch`, `stuffing`), solo en revolución, como `ringPhase` en T10-1. `surfaceFrame(…, { mesh })` y la escena lo leen; `assertMeshEqual` lo compara |
+| **`reuse` (G12)** | Copia el prefijo de vueltas sin cambios | **No se aplica si la malla vieja o la nueva está inflada, ni entre una con asimetría y otra sin ella** (defensa: hoy la asimetría solo existe inflada). G12 sigue siendo "igual a armar desde cero" |
+| **Borde de R2** | Se decide con los radios de la malla | **Se decide con la geometría sin relleno** y se escribe sobre los topes inflados: la topología de `"auto"` es siempre la de `"off"` (ADR 0015, R5-4) |
+
+Riesgo que vuelve: **un hocico abierto con los aumentos de un lado se ve simétrico** (sección "Consecuencias" de este ADR), porque la asimetría quedó solo para piezas infladas.

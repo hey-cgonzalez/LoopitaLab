@@ -32,7 +32,7 @@ import {
 import { meshLayoutOf, reusedRoundsOf } from "../src/mesh.ts";
 import { RIM_MAX_BEND_COS, RIM_MITER_CLEARANCE, RIM_PIECE_INDICES, RIM_PIECE_VERTICES, rimMiterReach, rimPieceFits, writeRim, type RimPiece } from "../src/rim.ts";
 import { vertexRangeOfStitches } from "../src/three/policy.ts";
-import { METRICS, allFinite, assertMeshEqual, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, rng, roundPieceText, type Rng } from "./support/fixtures.ts";
+import { METRICS, allFinite, assertMeshEqual, drawnCenter, fixtureAPart, fixtureBPart, forAll, genMetrics, genSavable, profileOf, readPart, rng, roundPieceText, type Rng } from "./support/fixtures.ts";
 import { rimClosedSeamGaps, rimSectionCrossings } from "./support/rim.ts";
 
 const YARNS = ["A", "B", "C"];
@@ -484,7 +484,9 @@ describe("R2: remate", () => {
         const a = pos(mesh, left[s]!);
         const b = pos(mesh, right[s]!);
         const mid: V3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-        let d = Math.abs(Math.atan2(mid[1], mid[0]) - Math.atan2(f.position[1], f.position[0]));
+        // Visto desde el centro del anillo en ese punto (R5: con asimetría no está en el eje).
+        const [cx, cy] = drawnCenter(mesh, profile, R, (k + 0.5) / n);
+        let d = Math.abs(Math.atan2(mid[1] - cy, mid[0] - cx) - Math.atan2(f.position[1] - cy, f.position[0] - cx));
         if (d > Math.PI) d = 2 * Math.PI - d;
         assert.ok(d < 1e-4, `ángulo del ancla en el punto rematado ${k + 1}`);
         assert.ok(Math.abs(f.position[2] - mid[2]) < 0.5 * profile.rings[R]!.heightCm, "a la altura del tope rematado");

@@ -7,14 +7,15 @@
  */
 import assert from "node:assert/strict";
 import { parsePart, partProfile, shapeMetrics, validatePattern, type Part, type PartProfile, type ShapeMetrics, type WrittenPattern } from "@loopitalab/pattern-core";
-import { FIXTURE_GAUGE, fixtureAPart, fixtureBPart, writtenOf } from "../../../pattern-core/test/support/amigurumi.ts";
+import { FIXTURE_B_COUNTS, FIXTURE_GAUGE, fixtureAPart, fixtureBPart as fixtureBGroupedPart, writtenOf } from "../../../pattern-core/test/support/amigurumi.ts";
 import { yarnA, yarnB, yarnC } from "../../../pattern-core/test/support/fixtures.ts";
 import { forAll, rng, type Rng } from "../../../pattern-core/test/support/property.ts";
 import { genWrittenV2 } from "../../../pattern-core/test/support/written-gen.ts";
 import type { PartMesh } from "../../src/index.ts";
 import { meshLayoutOf } from "../../src/mesh.ts";
+import { finishedRingPoint, invisibleFinish, ringsGeometry } from "../../src/geometry.ts";
 
-export { FIXTURE_GAUGE, fixtureAPart, fixtureBPart, forAll, genWrittenV2, rng, writtenOf, yarnA, yarnB, yarnC, type Rng };
+export { FIXTURE_B_COUNTS, FIXTURE_GAUGE, fixtureAPart, fixtureBGroupedPart, forAll, genWrittenV2, rng, writtenOf, yarnA, yarnB, yarnC, type Rng };
 
 /** Muestra de los fixtures (20 puntos y 24 vueltas en 10 cm), en punto bajo. */
 export const METRICS: ShapeMetrics = shapeMetrics(FIXTURE_GAUGE, { assumed: false, gaugeStitch: "sc" });
@@ -49,6 +50,14 @@ export function assertMeshEqual(a: PartMesh, b: PartMesh, msg = ""): void {
   assert.equal(a.indexCount, b.indexCount, `${msg} indexCount`);
   for (const k of ARRAYS) assert.deepEqual(a[k], b[k], `${msg} ${k}`);
   assert.deepEqual(a.bounds, b.bounds, `${msg} bounds`);
+  // R5 (ADR 0015, sección 4): `assertMeshEqual` compara también la forma de los anillos (radios, alturas, centros,
+  // estiramiento y estado del relleno), que leen `surfaceFrame` y `attach: "end"`.
+  assert.deepEqual(a.ringPhase, b.ringPhase, `${msg} ringPhase`);
+  assert.equal(a.shape === null, b.shape === null, `${msg} shape (null)`);
+  if (a.shape && b.shape) {
+    for (const k of ["r", "z", "cx", "cy", "stretch"] as const) assert.deepEqual(a.shape[k], b.shape[k], `${msg} shape.${k}`);
+    assert.equal(a.shape.stuffing, b.shape.stuffing, `${msg} shape.stuffing`);
+  }
 }
 
 /** Triángulos de los puntos (el borde con volumen va después, R2). */
@@ -115,4 +124,91 @@ export { writtenOf as patternOf };
 /** Patrón con varias lanas, para los cambios de color. */
 export function withYarns(parts: Part[], extra: Partial<WrittenPattern> = {}): WrittenPattern {
   return writtenOf(parts, { yarns: [structuredClone(yarnA), structuredClone(yarnB), structuredClone(yarnC)], ...extra });
+}
+
+/** Escenario de referencia (ADR 0010, sección 6): cuerpo + 9 partes de 10 a 25 vueltas, 3 lanas, cambios de color en 5 vueltas. */
+export function referenceScene(): WrittenPattern {
+  const body = fixtureAPart();
+  for (const n of [5, 12, 20, 28, 34]) {
+    const i = body.rounds.findIndex((r) => r.number <= n && (r.through ?? r.number) >= n);
+    body.rounds[i] = { ...body.rounds[i]!, items: [{ type: "color", yarn: n % 2 ? "B" : "C" }, ...body.rounds[i]!.items] };
+  }
+  const piece = (id: string, b: number, m: number, p: number, copies = 1): Part => ({ ...readPart(roundPieceText(id, b, m, p), id), ...(copies > 1 ? { copies } : {}) });
+  return withYarns([
+    body,
+    piece("cabeza", 6, 8, 9),
+    piece("hocico", 6, 3, 4),
+    piece("oreja", 6, 3, 5, 2),
+    piece("brazo", 5, 2, 14, 2),
+    piece("pierna", 6, 2, 12, 2),
+    piece("cola", 4, 2, 8),
+    piece("ojo", 6, 2, 0, 2),
+    piece("nariz", 5, 2, 1),
+    piece("panza", 6, 4, 4),
+  ]);
+}
+
+/**
+ * Centro del anillo `j` en la fracción `f` de la vuelta tal como lo dibuja la malla (R5: con la asimetría, el centro del
+ * anillo no está en el eje; con la pieza completa en espiral, también baja con el remate invisible). Para medir ángulos
+ * "vistos desde el centro del anillo" en las pruebas. [0, 0] sin `mesh.shape`.
+ */
+export function drawnCenter(mesh: PartMesh, profile: PartProfile, j: number, f: number): [number, number] {
+  const shape = mesh.shape;
+  if (!shape || profile.kind !== "revolution") return [0, 0];
+  const g = ringsGeometry(shape.r, shape.z, profile.spiral, shape.cx, shape.cy);
+  const rs = mesh.roundStart;
+  const R = profile.rings.length - 1;
+  const complete = rs.length === profile.rings.length && R >= 1 && rs[R]! - rs[R - 1]! === profile.rings[R]!.stitches;
+  const finish = complete ? invisibleFinish(g, mesh.ringPhase, profile.rings[R]!.stitches) : null;
+  const p = finishedRingPoint(g, mesh.ringPhase, finish, j, f);
+  return [p.cx, p.cy];
+}
+
+/**
+ * Una vuelta de `prev` a `n` puntos con los `|n − prev|` aumentos o disminuciones **repartidos** a lo largo de la vuelta
+ * (Bresenham sobre los puntos escritos), como se teje en la práctica: "pb 2, aum, pb 3, aum, …".
+ */
+export function spreadRound(prev: number, n: number): string {
+  const d = Math.abs(n - prev);
+  if (d === 0) return `${n} pb`;
+  const kind = n > prev ? "aum" : "dism";
+  const units = n > prev ? prev : prev - d;
+  const out: string[] = [];
+  let run = 0;
+  for (let i = 0; i < units; i++) {
+    if (Math.floor(((i + 1) * d) / units) > Math.floor((i * d) / units)) {
+      if (run > 0) out.push(run === 1 ? "pb" : `pb ${run}`);
+      run = 0;
+      out.push(kind);
+    } else run++;
+  }
+  if (run > 0) out.push(run === 1 ? "pb" : `pb ${run}`);
+  return out.join(", ");
+}
+
+/**
+ * Fixture B del 3D (esfera de perfil, 36 vueltas, los conteos de F4-49) con los aumentos y las disminuciones
+ * **repartidos** (R5, revisión de `experto-tejido`): con los cambios agrupados al inicio de cada vuelta, como los escriben
+ * los casos de dominio (`fixtureBGroupedPart`, el de `pattern-core`), la regla de asimetría de una pieza inflada la
+ * ladeaba. Los mismos conteos y el mismo perfil.
+ */
+export function fixtureBText(): string {
+  const lines = ["Parte: Esfera", "Inicio: AM", "Construcción: espiral", "Lana: A", "V1: 6 pb en AM (6)"];
+  for (let i = 1; i < FIXTURE_B_COUNTS.length; i++) lines.push(`V${i + 1}: ${spreadRound(FIXTURE_B_COUNTS[i - 1]!, FIXTURE_B_COUNTS[i]!)} (${FIXTURE_B_COUNTS[i]})`);
+  return lines.join("\n");
+}
+
+export const fixtureBPart = (): Part => readPart(fixtureBText(), "esfera");
+
+/**
+ * Hocico cerrado con 3 aumentos juntos en un lado durante 4 vueltas (V3 a V6, sin empezar la vuelta con ellos), meseta y
+ * cierre parejo (R5): el caso de "aumentos concentrados y sostenidos" de la asimetría. `mirror` pone los aumentos al
+ * otro lado de la vuelta.
+ */
+export function sideSnoutText(mirror = false): string {
+  const L = ["Parte: Hocico", "Inicio: AM", "Construcción: espiral", "Lana: A", "V1: 6 pb en AM (6)", "V2: aum x6 (12)"];
+  for (let k = 3; k <= 6; k++) L.push(mirror ? `V${k}: pb ${2 * k}, aum x3, pb ${k} (${3 * k + 6})` : `V${k}: pb ${k}, aum x3, pb ${2 * k} (${3 * k + 6})`);
+  L.push("V7-9: 24 pb (24)", "V10: [pb 2, dism] x6 (18)", "V11: [pb, dism] x6 (12)", "V12: dism x6 (6)");
+  return L.join("\n");
 }

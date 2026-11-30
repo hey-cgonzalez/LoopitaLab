@@ -14,9 +14,9 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Part } from "@loopitalab/pattern-core";
+import type { Part, PartProfile } from "@loopitalab/pattern-core";
 import { buildPartMesh, type PartMesh } from "../src/index.ts";
-import { fixtureAPart, fixtureBPart, forAll, genMetrics, profileOf, readPart, type Rng } from "./support/fixtures.ts";
+import { drawnCenter, fixtureAPart, fixtureBPart, forAll, genMetrics, profileOf, readPart, type Rng } from "./support/fixtures.ts";
 
 const YARNS = ["A", "B", "C"];
 
@@ -80,9 +80,10 @@ function maxSpiralGap(m: PartMesh): number {
 
 /**
  * Borde de la última vuelta: sin triángulos degenerados y sin auto-intersecciones (visto desde el
- * eje, el borde de arriba avanza siempre en el mismo sentido y da una sola vuelta).
+ * centro del anillo, el borde de arriba avanza siempre en el mismo sentido y da una sola vuelta). R5: con la asimetría
+ * por aumentos de un lado el centro del anillo se corre del eje (`drawnCenter`).
  */
-function assertLastRoundBorder(m: PartMesh, label: string, minArea: number): void {
+function assertLastRoundBorder(m: PartMesh, label: string, minArea: number, profile: PartProfile): void {
   const R = m.roundStart.length - 1;
   const from = m.roundStart[R - 1]!;
   const to = m.roundStart[R]!;
@@ -96,8 +97,13 @@ function assertLastRoundBorder(m: PartMesh, label: string, minArea: number): voi
   const { left, right } = topsOf(m);
   let turn = 0;
   for (let s = from; s < to; s++) {
+    const [cx, cy] = drawnCenter(m, profile, R, (s - from + 0.5) / (to - from));
     const a = pos(m, left[s]!);
     const b = pos(m, right[s]!);
+    a[0] -= cx;
+    a[1] -= cy;
+    b[0] -= cx;
+    b[1] -= cy;
     const cross = a[0] * b[1] - a[1] * b[0];
     assert.ok(cross > 0, `${label}: el borde de la última vuelta retrocede en el punto ${s - from + 1}`);
     turn += Math.atan2(cross, a[0] * b[0] + a[1] * b[1]);
@@ -142,7 +148,7 @@ describe("T21: espiral continua (la lengüeta de la esfera)", () => {
     const m = buildPartMesh(part, YARNS, profileOf(part));
     assert.ok(maxSpiralGap(m) < 1e-5, `ranura de ${maxSpiralGap(m)} cm en la línea de inicio de vuelta`);
     assert.ok(flippedFraction(m) < 1e-9, `${flippedFraction(m)} del área mira hacia adentro`);
-    assertLastRoundBorder(m, "B", 1e-6);
+    assertLastRoundBorder(m, "B", 1e-6, profileOf(part));
   });
 
   it("fixture A: igual, y la última vuelta (dism x6) queda abierta con un escalón del alto de esa vuelta (F4-35)", () => {
@@ -152,7 +158,7 @@ describe("T21: espiral continua (la lengüeta de la esfera)", () => {
     const m = buildPartMesh(part, YARNS, profile);
     assert.ok(maxSpiralGap(m) < 1e-5);
     assert.ok(flippedFraction(m) < 1e-9);
-    assertLastRoundBorder(m, "A", 1e-6);
+    assertLastRoundBorder(m, "A", 1e-6, profile);
     // La última vuelta es una rampa: empieza a la altura del anillo anterior y termina en el suyo.
     const { left, right } = topsOf(m);
     const R = m.roundStart.length - 1;
@@ -186,7 +192,7 @@ describe("T21: espiral continua (la lengüeta de la esfera)", () => {
         const m = buildPartMesh(part, YARNS, profile);
         if (part.construction === "spiral") assert.ok(maxSpiralGap(m) < 1e-4, `ranura de ${maxSpiralGap(m)} cm`);
         const w = metrics.stitchWidthCm;
-        assertLastRoundBorder(m, part.construction, 1e-6 * w * w);
+        assertLastRoundBorder(m, part.construction, 1e-6 * w * w, profile);
       },
       200,
     );

@@ -21,9 +21,12 @@
  * remate invisible (los últimos puntos bajan hasta dejar el borde sin escalón).
  */
 import { STITCHES, concreteRounds, exceedsExpansionLimits, expandRound, type ConcreteRound, type ExpandedStitch, type Item, type Part, type PartProfile, type Round } from "@loopitalab/pattern-core";
-import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, ringPoint, ringTurn, stitchWidthOf, type FinishSpec, type PanelGeometry, type RingGeometry, type RingPoint } from "./geometry.ts";
+import { ringCenters } from "./asymmetry.ts";
+import { finishedRingPoint, invisibleFinish, panelGeometry, panelX, revolutionGeometry, ringNormal, ringPoint, ringPointScratch, ringsGeometry, ringTurn, stitchWidthOf, type FinishSpec, type PanelGeometry, type RingGeometry, type RingPoint } from "./geometry.ts";
+import { INFLATE_HINGE_LOOP_FRACTION, inflateRings } from "./inflate.ts";
+import { stuffingEligibilityOf, type StuffingState } from "./stuffing.ts";
 import { RIM_DEPTH_YARNS, RIM_MIN_APOTHEM_RATIO, RIM_MIN_CHORD_RATIO, RIM_MIN_PIECE_SPAN, RIM_YARN_TO_STITCH_RATIO, rimPieceFits, rimSize, writeRim, type RimPath, type RimPiece } from "./rim.ts";
-import { LOOP_BACK, LOOP_BOTH, LOOP_FRONT, type PartMesh, type PartMeshOptions, type Vec3 } from "./types.ts";
+import { LOOP_BACK, LOOP_BOTH, LOOP_FRONT, type PartMesh, type PartMeshOptions, type RingShape, type Vec3 } from "./types.ts";
 
 // ------------------------------------------------------------------ topología
 
@@ -118,7 +121,12 @@ interface MeshMeta {
   ringA: Float64Array;
   ringB: Float64Array;
   ringC: Float64Array | null;
+  /** Centros de los anillos (R5, asimetría), o `null` si están en el eje. */
+  ringCx: Float64Array | null;
+  ringCy: Float64Array | null;
   ringCount: number;
+  /** true si la malla se infló (R5): su forma depende de la pieza entera, así que `reuse` no se aplica (ADR 0015, sección 4, G12). */
+  inflated: boolean;
   roundVertexStart: Uint32Array;
   roundIndexStart: Uint32Array;
   /** Vueltas incluidas completas (con `limit`, la vuelta cortada no cuenta). */
@@ -172,6 +180,7 @@ function ringEqual(a: MeshMeta, b: MeshMeta, j: number): boolean {
   if (inA !== inB) return false;
   if (!inA) return true;
   if (a.ringA[j] !== b.ringA[j] || a.ringB[j] !== b.ringB[j]) return false;
+  if ((a.ringCx ? a.ringCx[j]! : 0) !== (b.ringCx ? b.ringCx[j]! : 0) || (a.ringCy ? a.ringCy[j]! : 0) !== (b.ringCy ? b.ringCy[j]! : 0)) return false;
   return a.ringC === null || b.ringC === null ? a.ringC === b.ringC : a.ringC[j] === b.ringC[j];
 }
 
@@ -182,6 +191,10 @@ function ringEqual(a: MeshMeta, b: MeshMeta, j: number): boolean {
  */
 function reusableRounds(old: MeshMeta, now: MeshMeta, cap: number): number {
   if (old.kind !== now.kind || old.startKey !== now.startKey || old.yarnKey !== now.yarnKey) return 0;
+  // R5 (ADR 0015, sección 4): una malla inflada depende de la pieza entera; si la vieja o la nueva lo está, no se copia nada.
+  if (old.inflated || now.inflated) return 0;
+  // Con y sin asimetría los vértices se escriben por caminos distintos (centro y normal inclinada): no se mezclan.
+  if ((old.ringCx === null) !== (now.ringCx === null)) return 0;
   const ahead = now.kind === "revolution" ? 2 : 0;
   const limit = Math.min(cap, copyableRounds(old), copyableRounds(now), now.roundKeys.length);
   let c = 0;
@@ -309,8 +322,42 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     }
   }
 
-  // Geometría del perfil y metadatos de esta malla.
-  const rg: RingGeometry | null = revolution ? revolutionGeometry(profile as Extract<PartProfile, { kind: "revolution" }>) : null;
+  // Geometría del perfil, con el relleno estimado de R5 (ADR 0015) y, solo en una pieza inflada, la asimetría.
+  let rg: RingGeometry | null = null;
+  /**
+   * Geometría **sin relleno** (la de revolución de siempre) con la que se deciden el borde con volumen y sus trozos (R2-3):
+   * así la topología de la malla inflada es la de `"off"` (R5-S6: mismos vértices, uv, índices y `faceStitch`), aunque
+   * el borde se escriba sobre los topes inflados.
+   */
+  let rd: RingGeometry | null = null;
+  let shape: RingShape | null = null;
+  let inflated = false;
+  if (revolution) {
+    const rp = profile as Extract<PartProfile, { kind: "revolution" }>;
+    const base = revolutionGeometry(rp);
+    const w = stitchWidthOf(profile);
+    // Relleno (secciones 1 y 2): solo si se pide y la pieza es elegible.
+    const eligibility = stuffingEligibilityOf(part, profile, concrete, opts.limit);
+    let state: StuffingState = eligibility === "eligible" ? "off" : eligibility;
+    let ir: ReturnType<typeof inflateRings> = null;
+    if (eligibility === "eligible" && opts.stuffing === "auto" && base.count === R + 1) {
+      ir = inflateRings(base, { stitchWidthCm: w, hinge: hingeRings(plans, base.count) });
+      state = ir ? "inflated" : "unstable";
+    }
+    inflated = ir !== null;
+    // Asimetría (sección 3, revisada): solo en la pieza inflada. Sin relleno, la forma de antes de R5 (los mismos bits).
+    const centers = ir ? ringCenters(plans, ringPhase, base.spiral, rp.rings.map((x) => x.heightCm), w) : null;
+    rd = base;
+    rg = ir ? ringsGeometry(ir.r, ir.z, base.spiral, centers ? centers.cx : null, centers ? centers.cy : null) : base;
+    shape = {
+      r: rg.r,
+      z: rg.z,
+      cx: centers ? centers.cx : new Float64Array(base.count),
+      cy: centers ? centers.cy : new Float64Array(base.count),
+      stretch: ir ? ir.stretch : new Float64Array(base.count).fill(1),
+      stuffing: state,
+    };
+  }
   const pg: PanelGeometry | null = revolution ? null : panelGeometry(profile as Extract<PartProfile, { kind: "panel" }>);
   const yarnOf = yarnIndexer(yarnIds);
   const salt = seedSalt(part?.id);
@@ -325,6 +372,9 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   const finishRound = finish ? R - 1 : -1;
   const finishRing = finish ? finish.ring : -1;
   const finishFrom = finish ? roundStart[R - 1]! + Math.round(plans[R - 1]!.produced * finish.from) : sCount;
+  // El remate con la geometría de las decisiones del borde (la misma que `finish` sin relleno).
+  const finishD: FinishSpec | null = rd === rg ? finish : rd && complete && rd.count === R + 1 ? invisibleFinish(rd, ringPhase, plans[R - 1]!.produced) : null;
+  const finishRingD = finishD ? finishD.ring : -1;
 
   // Borde con volumen (R2) de la vuelta abierta: la última incluida y, si quedó a medias, lo que falta cubrir de la anterior.
   const rimWidth = stitchWidthOf(profile);
@@ -336,13 +386,13 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     const half = (RIM_DEPTH_YARNS * rimD) / 2;
     const edgeOk = (c: number): boolean => {
       if (c < 0 || plans[c]!.produced <= 0) return false;
-      if (rg) {
+      if (rd) {
         // El tubo es un polígono de un lado por punto. Su cara de adentro no se da vuelta mientras la apotema del
         // polígono (r × cos(π / n)) sea mayor que el semigrosor del tubo, con margen: en anillos muy chicos (3 o 4
         // puntos, o un cierre casi en punta) el borde se cruzaría sobre sí mismo y no se dibuja.
         const n = plans[c]!.produced;
-        if (n < 3 || rg.count <= c + 1) return false;
-        const r = rg.spiral && c + 1 >= 2 ? Math.min(rg.r[c + 1]!, rg.r[c]!) : rg.r[c + 1]!;
+        if (n < 3 || rd.count <= c + 1) return false;
+        const r = rd.spiral && c + 1 >= 2 ? Math.min(rd.r[c + 1]!, rd.r[c]!) : rd.r[c + 1]!;
         // En una vuelta muy fruncida (borrador con cientos de puntos en un anillo chico), la cuerda de cada punto es menor
         // que el tubo y el tubo se doblaría sobre sí mismo: tampoco hay borde.
         return r * Math.cos(Math.PI / n) >= RIM_MIN_APOTHEM_RATIO * half && 2 * r * Math.sin(Math.PI / n) >= RIM_MIN_CHORD_RATIO * half;
@@ -350,15 +400,16 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
       return pg!.count > c && pg!.width[c]! > 0;
     };
     /**
-     * Tope del borde de la vuelta `c` en la fracción `f`, tal como lo va a escribir el llenado (con el remate invisible si
-     * toca), para medir los trozos antes de escribir la malla. Solo en revolución.
+     * Tope del borde de la vuelta `c` en la fracción `f`, tal como lo escribe el llenado **sin relleno** (con el remate
+     * invisible si toca), para medir los trozos antes de escribir la malla. Solo en revolución. Con relleno (R5) los trozos
+     * se deciden igual que sin él, para que la topología no cambie.
      */
-    const topScratch: RingPoint = { r: 0, angle: 0, z: 0, nr: 0, nz: 0 };
+    const topScratch: RingPoint = ringPointScratch();
     const topAt = (c: number, f: number, out: Float64Array, o: number): void => {
-      const j = Math.min(c + 1, rg!.count - 1);
-      const p = finishRing === j ? finishedRingPoint(rg!, ringPhase, finish, j, f, topScratch) : ringPoint(rg!, ringPhase, j, f, topScratch);
-      out[o] = p.r * Math.cos(p.angle);
-      out[o + 1] = p.r * Math.sin(p.angle);
+      const j = Math.min(c + 1, rd!.count - 1);
+      const p = finishRingD === j ? finishedRingPoint(rd!, ringPhase, finishD, j, f, topScratch) : ringPoint(rd!, ringPhase, j, f, topScratch);
+      out[o] = p.cx + p.r * Math.cos(p.angle);
+      out[o + 1] = p.cy + p.r * Math.sin(p.angle);
       out[o + 2] = p.z;
     };
     /**
@@ -506,7 +557,10 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     ringA: rg ? rg.r : pg!.width,
     ringB: rg ? rg.z : pg!.top,
     ringC: rg ? null : pg!.bottom,
+    ringCx: rg ? rg.cx : null,
+    ringCy: rg ? rg.cy : null,
     ringCount: rg ? rg.count : pg!.count,
+    inflated,
     roundVertexStart,
     roundIndexStart,
     fullRounds: roundsDone,
@@ -558,7 +612,9 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
   let global = roundStart[firstRound]!;
   const ringLast = rg ? rg.count - 1 : pg!.count - 1;
 
-  const scratch: RingPoint = { r: 0, angle: 0, z: 0, nr: 0, nz: 0 };
+  const scratch: RingPoint = ringPointScratch();
+  /** Con asimetría (R5), centro corrido y normal inclinada; sin ella, el camino de revolución de antes (los mismos bits). */
+  const shifted = rg !== null && rg.cx !== null;
   /** Semilla del punto que se está escribiendo (todos sus vértices llevan la misma). */
   let sd = 0;
   const putRing = (j: number, f: number, u: number, w: number, y: number, lp: number): number => {
@@ -571,12 +627,19 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
       const p = finishRing === jj ? finishedRingPoint(rg!, ringPhase, finish, jj, f, scratch) : ringPoint(rg!, ringPhase, jj, f, scratch);
       const cs = Math.cos(p.angle);
       const sn = Math.sin(p.angle);
-      positions[k3] = p.r * cs;
-      positions[k3 + 1] = p.r * sn;
-      positions[k3 + 2] = p.z;
-      normals[k3] = p.nr * cs;
-      normals[k3 + 1] = p.nr * sn;
-      normals[k3 + 2] = p.nz;
+      if (shifted) {
+        positions[k3] = p.cx + p.r * cs;
+        positions[k3 + 1] = p.cy + p.r * sn;
+        positions[k3 + 2] = p.z;
+        ringNormal(p, cs, sn, normals, k3);
+      } else {
+        positions[k3] = p.r * cs;
+        positions[k3 + 1] = p.r * sn;
+        positions[k3 + 2] = p.z;
+        normals[k3] = p.nr * cs;
+        normals[k3 + 1] = p.nr * sn;
+        normals[k3 + 2] = p.nz;
+      }
     }
     uvs[v * 2] = u;
     uvs[v * 2 + 1] = w;
@@ -711,12 +774,35 @@ export function buildPartMesh(part: Part, yarnIds: readonly string[], profile: P
     faceStitch,
     roundStart,
     ringPhase,
+    shape,
     vertexCount: vCount,
     indexCount: iCount,
     bounds: boundsOf(positions, vCount),
   };
   META.set(mesh, meta);
   return mesh;
+}
+
+/**
+ * Anillos bisagra (R5, `inflateRings`): el anillo de abajo de una vuelta que trabaja `INFLATE_HINGE_LOOP_FRACTION` o
+ * más de sus puntos solo en hebra trasera, o solo en hebra delantera (la esquina de un fondo plano). Lee la hebra de
+ * los puntos expandidos; no cuenta nada propio.
+ */
+function hingeRings(plans: readonly RoundPlan[], count: number): Uint8Array {
+  const hinge = new Uint8Array(count);
+  plans.forEach((plan, c) => {
+    if (c >= count || !(plan.produced > 0)) return;
+    let back = 0;
+    let front = 0;
+    for (const s of plan.stitches) {
+      if (!hasStitch(s.stitch)) continue;
+      const b = STITCHES[s.stitch].produces;
+      if (s.loop === "back") back += b;
+      else if (s.loop === "front") front += b;
+    }
+    if (back >= INFLATE_HINGE_LOOP_FRACTION * plan.produced || front >= INFLATE_HINGE_LOOP_FRACTION * plan.produced) hinge[c] = 1;
+  });
+  return hinge;
 }
 
 function boundsOf(p: Float32Array, n: number): { min: Vec3; max: Vec3 } {

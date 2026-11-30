@@ -15,7 +15,7 @@ export const metadata: Metadata = {
  * patrones de demostración leídos por el motor. Reemplaza al prototipo sintético de T3b (`/dev/visor`). En
  * producción responde 404 salvo con `LOOPITA_DEV_PAGES=1`, y nunca en el despliegue real (`src/lib/dev-pages.ts`).
  * No lee la sesión ni Supabase. `?perf=1` muestra los contadores; `?sinwebgl=1` fuerza las siluetas;
- * `?demo=<clave>` abre un patrón. La medición está en `e2e/medir-visor-3d.ts`.
+ * `?demo=<clave>` abre un patrón; `?relleno=auto` abre con el relleno estimado (R5, A/B). La medición está en `e2e/medir-visor-3d.ts`.
  */
 export default async function Page() {
   await connection();

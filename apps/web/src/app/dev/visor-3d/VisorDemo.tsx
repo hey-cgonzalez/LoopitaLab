@@ -51,6 +51,11 @@ export interface Visor3dDevApi {
   /** Cambia la composición (o el color con `hex`) de la lana A: solo `setLooks`. */
   looksToPaint(fiber: string, hex?: string): Promise<{ ms: number }>;
   flatToPaint(flat: boolean): Promise<{ ms: number }>;
+  /**
+   * Relleno estimado (R5, ADR 0015), A/B: `"auto"` infla las piezas cerradas y completas; `"off"` las muestra sin relleno.
+   * `offParts`: partes vistas sin relleno en la sesión. Hasta el frame pintado.
+   */
+  setStuffing(mode: "auto" | "off", offParts?: string[]): Promise<{ ms: number }>;
   hoverToPaint(hex: string | null): Promise<{ ms: number }>;
   /** A/B del material: el del visor, el base sin extender o el físico con `sheen` (R4). */
   setVariant(v: "fiber" | "base" | "sheen"): Promise<void>;
@@ -139,6 +144,9 @@ export default function VisorDemo({ data }: { data: DemoData }) {
   // R4: calidad y tone mapping se fijan al montar el renderer; cambiarlos vuelve a montar el visor (clave).
   const [quality, setQuality] = useState<"standard" | "high">("standard");
   const [toneMapping, setToneMapping] = useState<"canvas" | "aces" | "agx">("canvas");
+  // R5: A/B del relleno estimado. Se aplica en caliente (`setStuffing` del controlador), sin volver a montar el visor.
+  const [stuffing, setStuffing] = useState<"auto" | "off">("off");
+  const stuffingRef = useRef<"auto" | "off">("off");
   const source = useMemo(() => new DemoSource(structuredClone(data.demos[0]!.pattern)), [data]);
   const controls = useMemo(() => new PreviewControls(), []);
   const handle = useRef<ViewerHandle | null>(null);
@@ -152,6 +160,11 @@ export default function VisorDemo({ data }: { data: DemoData }) {
     if (params.get("calidad") === "alta") setQuality("high");
     const tm = params.get("tonemap");
     if (tm === "aces" || tm === "agx" || tm === "canvas") setToneMapping(tm);
+    if (params.get("relleno") === "auto") {
+      stuffingRef.current = "auto";
+      setStuffing("auto");
+      handle.current?.controller.setStuffing({ mode: "auto" });
+    }
     const d = params.get("demo");
     if (d && DEMOS.some((x) => x.key === d)) {
       setDemo(d);
@@ -186,6 +199,8 @@ export default function VisorDemo({ data }: { data: DemoData }) {
       delete window.__loopitaVisor3d;
       return;
     }
+    // Al volver a montar el visor (calidad, tone mapping), el controlador nuevo recibe la preferencia de relleno elegida.
+    if (stuffingRef.current === "auto") h.controller.setStuffing({ mode: "auto" });
     const api: Visor3dDevApi = {
       ready: true,
       select: (key) =>
@@ -229,6 +244,12 @@ export default function VisorDemo({ data }: { data: DemoData }) {
           source.set({ ...p, yarns: [{ ...y0, composition: sample.composition, color: hex ? { hex } : y0.color }, ...p.yarns.slice(1)] });
         }),
       flatToPaint: (flat) => paint(() => controls.setFlatColors(flat)),
+      setStuffing: (mode, offParts) =>
+        paint(() => {
+          setStuffing(mode);
+          stuffingRef.current = mode;
+          h.controller.setStuffing({ mode, ...(offParts ? { offParts } : {}) });
+        }),
       hoverToPaint: (hex) => paint(() => controls.previewYarn(0, hex ? { color: { hex } } : null)),
       setVariant: async (v) => {
         await paint(() => h.renderer.setMaterialVariant(v));
@@ -383,7 +404,7 @@ export default function VisorDemo({ data }: { data: DemoData }) {
       stats: () => ({ visor: h.renderer.stats(), controlador: { ...h.controller.counters } }),
       status: () => {
         const s = h.controller.status;
-        return { mode: s.mode, updating: s.updating, stitches: s.stitches, policy: s.policy, flatColors: s.flatColors, notes: s.notes.map((n) => n.code) };
+        return { mode: s.mode, updating: s.updating, stitches: s.stitches, policy: s.policy, flatColors: s.flatColors, notes: s.notes.map((n) => n.code), stuffing: s.stuffing };
       },
       loseContext: () => h.loseContext(),
       restoreContext: () => h.restoreContext(),
@@ -451,6 +472,18 @@ export default function VisorDemo({ data }: { data: DemoData }) {
           <span>Calidad alta (pelaje por capas en lanas con halo; solo pruebas)</span>
         </label>
         <label className="grid gap-1">
+          <span className="font-semibold">Relleno estimado (A/B, R5)</span>
+          <select
+            className="rounded border border-borde px-2 py-1"
+            value={stuffing}
+            data-testid="visor-3d-relleno"
+            onChange={(e) => void window.__loopitaVisor3d?.setStuffing(e.target.value === "auto" ? "auto" : "off")}
+          >
+            <option value="off">Sin relleno (como antes de R5)</option>
+            <option value="auto">Automático: piezas cerradas y completas</option>
+          </select>
+        </label>
+        <label className="grid gap-1">
           <span className="font-semibold">Tone mapping</span>
           <select className="rounded border border-borde px-2 py-1" value={toneMapping} onChange={(e) => setToneMapping(e.target.value as "canvas" | "aces" | "agx")} data-testid="visor-3d-tonemap">
             <option value="canvas">El del lienzo (ACES)</option>
@@ -466,6 +499,7 @@ export default function VisorDemo({ data }: { data: DemoData }) {
         perf={perf}
         onHandle={onHandle}
         forceNoWebGL={noWebGL}
+        stuffingUi={false}
         rendererOptions={{ quality, toneMapping }}
       />
     </div>

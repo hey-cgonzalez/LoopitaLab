@@ -55,14 +55,43 @@ export const FIXTURE_B_COUNTS: readonly number[] = Object.freeze([
   6, 8, 13, 18, 23, 28, 32, 37, 41, 44, 48, 51, 53, 55, 57, 59, 59, 60, 60, 59, 59, 57, 55, 53, 51, 48, 44, 41, 37, 32, 28, 23, 18, 13, 8, 6,
 ]);
 
-export function fixtureBText(name = "Esfera", yarnId = "A"): string {
+/**
+ * Una vuelta de `prev` a `n` puntos con los cambios **repartidos** a lo largo de la vuelta (Bresenham sobre los puntos
+ * escritos), como se teje en la práctica: "pb 2, aum, pb 3, aum, …". La misma regla que `spreadRound` del soporte de
+ * pruebas de `viewer-3d`.
+ */
+function spreadRound(prev: number, n: number): string {
+  const d = Math.abs(n - prev);
+  if (d === 0) return `${n} pb`;
+  const kind = n > prev ? "aum" : "dism";
+  const units = n > prev ? prev : prev - d;
+  const out: string[] = [];
+  let run = 0;
+  for (let i = 0; i < units; i++) {
+    if (Math.floor(((i + 1) * d) / units) > Math.floor((i * d) / units)) {
+      if (run > 0) out.push(sc(run));
+      run = 0;
+      out.push(kind);
+    } else run++;
+  }
+  if (run > 0) out.push(sc(run));
+  return out.join(", ");
+}
+
+/**
+ * Fixture B del 3D: los conteos de F4-49 con los aumentos y las disminuciones **repartidos** (R5, revisión de
+ * `experto-tejido`). Con `grouped`, como los escriben los casos de dominio ("aum x5, 13 pb", todos al inicio de la
+ * vuelta): inflada, esa versión se ladea con la regla de asimetría.
+ */
+export function fixtureBText(name = "Esfera", yarnId = "A", grouped = false): string {
   const lines = [...head(name, { yarn: yarnId }), "V1: 6 pb en AM (6)"];
   for (let i = 1; i < FIXTURE_B_COUNTS.length; i++) {
     const prev = FIXTURE_B_COUNTS[i - 1]!;
     const n = FIXTURE_B_COUNTS[i]!;
     const d = Math.abs(n - prev);
     let text: string;
-    if (n > prev) text = [`aum x${d}`, prev - d > 0 ? `${prev - d} pb` : ""].filter(Boolean).join(", ");
+    if (!grouped) text = spreadRound(prev, n);
+    else if (n > prev) text = [`aum x${d}`, prev - d > 0 ? `${prev - d} pb` : ""].filter(Boolean).join(", ");
     else if (n < prev) text = [`dism x${d}`, prev - 2 * d > 0 ? `${prev - 2 * d} pb` : ""].filter(Boolean).join(", ");
     else text = `${n} pb`;
     lines.push(`V${i + 1}: ${text} (${n})`);
@@ -76,6 +105,30 @@ export function cylinderText(name = "Cilindro", yarnId = "A", copies?: number, h
   for (let k = 3; k <= 6; k++) lines.push(`V${k}: [${sc(k - 2)}, aum] x6 (${6 * k})`);
   lines.push(`V7-${height}: 36 pb (36)`);
   return lines.join("\n");
+}
+
+/** Cierre parejo de un hocico de 24 puntos: meseta y disminuciones repartidas hasta 6 (la pieza queda cerrada y se infla). */
+const SNOUT_CLOSE = ["V7-9: 24 pb (24)", "V10: [pb 2, dism] x6 (18)", "V11: [pb, dism] x6 (12)", "V12: dism x6 (6)"];
+
+/**
+ * Hocico cerrado con 3 aumentos **juntos** en un lado durante 4 vueltas (V3 a V6; R5, ADR 0015, sección 3, revisada por
+ * `experto-tejido`): concentrados y sostenidos, así que inflado se corre hacia ese lado desde la 3.ª vuelta de la racha.
+ * Es el mismo texto que `sideSnoutText` del soporte de pruebas de `viewer-3d`.
+ */
+export function snoutText(name = "Hocico", yarnId = "A"): string {
+  const lines = [...head(name, { yarn: yarnId }), "V1: 6 pb en AM (6)", "V2: aum x6 (12)"];
+  for (let k = 3; k <= 6; k++) lines.push(`V${k}: pb ${k}, aum x3, pb ${2 * k} (${3 * k + 6})`);
+  return [...lines, ...SNOUT_CLOSE].join("\n");
+}
+
+/**
+ * Hocico cerrado con 3 aumentos repartidos en **media vuelta** (V3 a V6: "[pb, aum] x3, pb 6"): también concentrado
+ * (por arco) y sostenido, con menos exceso neto que el de `snoutText`, así que se corre menos.
+ */
+export function halfSnoutText(name = "Hocico", yarnId = "A"): string {
+  const lines = [...head(name, { yarn: yarnId }), "V1: 6 pb en AM (6)", "V2: aum x6 (12)"];
+  for (let k = 1; k <= 4; k++) lines.push(`V${k + 2}: [${sc(k)}, aum] x3, pb 6 (${12 + 3 * k})`);
+  return [...lines, ...SNOUT_CLOSE].join("\n");
 }
 
 /** Panel plano en hileras: cadeneta de 21 (20 más la de vuelta) y 24 filas de 20 pb. */
@@ -232,6 +285,9 @@ export const DEMOS: DemoEntry[] = [
   { key: "fixture-a", label: "Fixture A: cuerpo de 39 vueltas (1.800 puntos)", build: () => pattern("Fixture A", [readDemoPart(fixtureAText(), "cuerpo")], [YARN_A, YARN_B, YARN_C]) },
   { key: "fixture-b", label: "Fixture B: esfera (1.384 puntos)", build: () => pattern("Fixture B", [readDemoPart(fixtureBText(), "esfera")], [YARN_A, YARN_B, YARN_C]) },
   { key: "cilindro", label: "Cilindro", build: () => pattern("Cilindro", [readDemoPart(cylinderText(), "cilindro")], [YARN_A, YARN_B]) },
+  { key: "esfera-agrupada", label: "Fixture B como en los casos de dominio (aumentos al inicio de cada vuelta)", build: () => pattern("Esfera agrupada", [readDemoPart(fixtureBText("Esfera", "A", true), "esfera")], [YARN_A, YARN_B, YARN_C]) },
+  { key: "hocico", label: "Hocico cerrado con 3 aumentos juntos en un lado (asimetría con relleno, R5)", build: () => pattern("Hocico", [readDemoPart(snoutText(), "hocico")], [YARN_A, YARN_B]) },
+  { key: "hocico-medio", label: "Hocico cerrado con 3 aumentos en media vuelta (asimetría con relleno, R5)", build: () => pattern("Hocico en media vuelta", [readDemoPart(halfSnoutText(), "hocico")], [YARN_A, YARN_B]) },
   { key: "panel", label: "Panel plano (hileras)", build: () => pattern("Panel", [readDemoPart(panelText(), "panel")], [YARN_D]) },
   { key: "colores", label: "Pieza con cambios de color", build: () => pattern("Colores", [readDemoPart(fixtureAText(30, { stripes: true }), "cuerpo")], [YARN_A, YARN_B, YARN_C]) },
   { key: "ondula", label: "Pieza que ondula (aumentos de más)", build: () => pattern("Ondula", [readDemoPart(ruffleText(), "volado")], [YARN_D]) },

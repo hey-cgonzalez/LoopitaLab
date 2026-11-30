@@ -541,6 +541,7 @@ export function createThreeRenderer(opts: ThreeRendererOptions): AmigurumiRender
       faceStitch: new Uint32Array(1),
       roundStart: new Uint32Array([0, 1]),
       ringPhase: new Float64Array(2),
+      shape: null,
       vertexCount: 3,
       indexCount: 3,
       bounds: { min: [0, 0, 0], max: [1, 1, 0] },
