@@ -51,7 +51,7 @@ test("visor 3D: dibuja, el aviso de prototipo está visible y cambiar el aspecto
   await openViewer(page);
   const notice = page.getByTestId("visor-3d-aviso");
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("redondea la pieza y puede cambiar sus medidas");
+  await expect(notice).toContainText("El relleno es una estimación");
   // C3 de T21: "ganchillo" en crochet .
   await expect(notice).toContainText(/teje una muestra con tu ganchillo/);
   await expect(notice.getByRole("button")).toHaveCount(0); // no se puede cerrar

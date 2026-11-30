@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
  * R5-E6 (ADR 0015): interfaz del relleno estimado en el estudio amigurumi, con WebGL por software (proyecto `webgl`):
  *
  * - la etiqueta "Relleno estimado" aparece si y solo si alguna parte está inflada;
- * - "Ver sin relleno" (global, recordado en `loopita:vista:relleno`) y "Ver esta pieza sin relleno (solo ahora)" (por
+ * - "Ver sin relleno" (global, recordado en `loopita:vista:relleno`) y "Ver esta pieza sin relleno (solo por ahora)" (por
  *   parte, solo en la sesión) se usan con el teclado, tienen nombre accesible y anuncian su estado;
  * - las medidas de la pieza inflada dicen "sin relleno" y la descripción accesible menciona el relleno estimado;
  * - la preferencia no entra al documento; el aviso de prototipo lleva la frase del relleno;
@@ -36,11 +36,19 @@ for (const mobile of [false, true]) {
     // Por omisión "auto": la pieza cerrada se infla y se etiqueta.
     await expect(page.getByTestId("visor-3d")).toHaveAttribute("data-stuffing-mode", "auto");
     await expect(label(page)).toHaveText("Relleno estimado");
+    if (mobile) {
+      // 390×844: el visor se ve en la primera pantalla de la pestaña 3D (al menos 300 px) y la etiqueta va pegada a él.
+      const canvas = (await page.getByTestId("visor-3d-lienzo").boundingBox())!;
+      expect(canvas.y + 300, "el visor entra en la primera pantalla").toBeLessThanOrEqual(844);
+      const tag = (await label(page).boundingBox())!;
+      expect(tag.y).toBeGreaterThanOrEqual(canvas.y);
+      expect(tag.y + tag.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+    }
     await expect(label(page)).toHaveAttribute("aria-describedby", /.+/);
     await expect(page.getByTestId("visor-3d-relleno-explicacion")).toBeVisible();
-    await expect(page.getByTestId("visor-3d-medidas")).toContainText("sin relleno, estimación");
-    await expect(page.getByTestId("visor-3d-descripcion")).toContainText("Con relleno estimado: Cuerpo");
-    await expect(page.getByTestId("visor-3d-aviso")).toContainText("El relleno que ves es estimado");
+    await expect(page.getByTestId("visor-3d-medidas")).toContainText("(estimado, sin relleno)");
+    await expect(page.getByTestId("visor-3d-descripcion")).toContainText("Cuerpo, con relleno estimado");
+    await expect(page.getByTestId("visor-3d-aviso")).toContainText("El relleno es una estimación");
     await expect(global(page)).not.toBeChecked();
     await expect(global(page)).toHaveAccessibleDescription("Muestra las piezas sin relleno. No cambia el diseño.");
     const doc0 = await docOf(page);
@@ -51,7 +59,7 @@ for (const mobile of [false, true]) {
     await expect(global(page)).toBeChecked();
     await expect(label(page)).toHaveCount(0);
     await expect(perPart(page)).toHaveCount(0);
-    await expect(page.getByTestId("visor-3d-medidas")).not.toContainText("sin relleno");
+    await expect(page.getByTestId("visor-3d-medidas")).not.toContainText("(estimado, sin relleno)");
     await expect(page.getByTestId("visor-3d-descripcion")).not.toContainText("relleno estimado");
     expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBe("off");
     await expect(page.getByTestId("visor-3d")).toHaveAttribute("data-stuffing-mode", "off");
@@ -83,7 +91,7 @@ for (const mobile of [false, true]) {
     expect(inflated.length, "hay piezas no inflada (abiertas) sin interruptor").toBeLessThan(total);
     const first = perPart(page).first();
     await expect(first).toHaveAttribute("aria-pressed", "false");
-    await expect(first).toHaveAccessibleName(/^Ver esta pieza sin relleno \(solo ahora\) ?: .+/);
+    await expect(first).toHaveAccessibleName(/^Ver esta pieza sin relleno \(solo por ahora\) ?: .+/);
     await expect(page.getByTestId("visor-3d")).toContainText("Vale solo en esta sesión");
     const id = (await first.getAttribute("data-part-id"))!;
     const doc0 = await docOf(page);
@@ -120,7 +128,7 @@ test("R5-E6: sin pieza inflada no hay etiqueta ni interruptores (panel plano y p
   await open(page, "panel");
   await expect(label(page)).toHaveCount(0);
   await expect(perPart(page)).toHaveCount(0);
-  await expect(page.getByTestId("visor-3d-medidas")).not.toContainText("sin relleno");
+  await expect(page.getByTestId("visor-3d-medidas")).not.toContainText("(estimado, sin relleno)");
   await expect(page.getByTestId("visor-3d-descripcion")).not.toContainText("relleno estimado");
   // El interruptor global sigue disponible (preferencia de vista).
   await expect(global(page)).toBeVisible();

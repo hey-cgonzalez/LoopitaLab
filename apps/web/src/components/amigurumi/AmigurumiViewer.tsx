@@ -434,25 +434,6 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
           </span>
         ) : null}
       </div>
-      {/* Visible (un `title` no se ve en el celular ni con teclado) y enlazada a la casilla. */}
-      <p id={`${descId}-planos`} className="text-sm text-tinta-suave">
-        {T.coloresPlanosAyuda}
-      </p>
-      {stuffingUi ? (
-        <p id={`${descId}-relleno`} className="text-sm text-tinta-suave">
-          {T.rellenoGlobalAyuda}
-        </p>
-      ) : null}
-      {inflated.size > 0 ? (
-        <div className="grid gap-1 text-sm">
-          <p role="status" aria-describedby={`${descId}-relleno-expl`} className="w-fit rounded-full bg-marino px-3 py-1 font-semibold text-white" data-testid="visor-3d-relleno-etiqueta">
-            {T.rellenoEtiqueta}
-          </p>
-          <p id={`${descId}-relleno-expl`} className="text-tinta-suave" data-testid="visor-3d-relleno-explicacion">
-            {T.rellenoExplicacion}
-          </p>
-        </div>
-      ) : null}
       {mode === "degraded" ? (
         <p className="text-sm" role="status">
           {T.sobreRecomendado}
@@ -487,6 +468,11 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
             onCreated={onCreated}
           />
         </div>
+        {inflated.size > 0 ? (
+          <p role="status" aria-describedby={`${descId}-relleno-expl`} className="pointer-events-none absolute left-2 top-2 z-10 w-fit rounded-full bg-marino px-3 py-1 text-sm font-semibold text-white" data-testid="visor-3d-relleno-etiqueta">
+            {T.rellenoEtiqueta}
+          </p>
+        ) : null}
         {showSilhouettes ? (
           <div className="absolute inset-0 overflow-auto bg-superficie p-4">
             <Silhouettes pattern={pattern} reason={lost ? T.contextoPerdido : T.sobreTope} />
@@ -494,6 +480,21 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
         ) : null}
       </div>
 
+      {/* Visibles (un `title` no se ve en el celular ni con teclado), enlazadas a su casilla y debajo del visor: arriba empujarían el 3D fuera de la primera pantalla del celular. */}
+      <p className="text-xs text-tinta-suave">
+        <span id={`${descId}-planos`}>{T.coloresPlanosAyuda}</span>
+        {stuffingUi ? (
+          <>
+            {" "}
+            <span id={`${descId}-relleno`}>{T.rellenoGlobalAyuda}</span>
+          </>
+        ) : null}
+      </p>
+      {inflated.size > 0 ? (
+        <p id={`${descId}-relleno-expl`} className="text-xs text-tinta-suave" data-testid="visor-3d-relleno-explicacion">
+          {T.rellenoExplicacion}
+        </p>
+      ) : null}
       <p className="text-sm text-tinta-suave" data-testid="visor-3d-teclas">
         {A11Y.visorTeclas}
       </p>
@@ -517,7 +518,14 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
             {status.parts.map((p) => (
               <li key={p.partId}>
                 {p.name}
-                {p.copies > 1 ? ` (× ${p.copies})` : ""}: {measureText(p.heightCm, p.widthCm, p.assumed, inflated.has(p.partId))}
+                {p.copies > 1 ? ` (× ${p.copies})` : ""}: {inflated.has(p.partId) ? (
+                  <>
+                    <span aria-hidden="true">{measureText(p.heightCm, p.widthCm, p.assumed, true)}</span>
+                    <span className="sr-only">{measureText(p.heightCm, p.widthCm, p.assumed, true, true)}</span>
+                  </>
+                ) : (
+                  measureText(p.heightCm, p.widthCm, p.assumed)
+                )}
                 {stuffingUi && !showSilhouettes && offerPartToggle(stuffMode, stateOf(p.partId), p.partId, offParts) ? (
                   <>
                     {" "}
@@ -641,12 +649,12 @@ class AnchorMarker {
 function sceneDescription(status: ViewerStatus | null, withStuffing: boolean): string {
   if (!status || status.parts.length === 0) return "";
   const inflated = withStuffing ? inflatedPartIds(status.stuffing) : new Set<string>();
-  const items = status.parts.map((p) => `${p.name}${p.copies > 1 ? `, ${p.copies} copias` : ""} (${measureText(p.heightCm, p.widthCm, p.assumed, inflated.has(p.partId))})`);
-  const base = `${status.parts.length === 1 ? "1 pieza" : `${status.parts.length} piezas`}, ${status.stitches.toLocaleString("es-CL")} puntos en total: ${items.join("; ")}.`;
-  if (inflated.size === 0) return base;
-  // Relleno estimado (R5): se menciona por cada pieza inflada, y el aviso de que las medidas son sin relleno.
-  const names = status.parts.filter((p) => inflated.has(p.partId)).map((p) => p.name);
-  return `${base} ${T.conRellenoEstimado}: ${names.join(", ")}.`;
+  // Relleno estimado (R5): "Cuerpo, con relleno estimado" (nombre primero); las medidas, con "aprox." y sin relleno.
+  const items = status.parts.map((p) => {
+    const on = inflated.has(p.partId);
+    return `${p.name}${on ? `, ${T.conRellenoEstimado}` : ""}${p.copies > 1 ? `, ${p.copies} copias` : ""} (${measureText(p.heightCm, p.widthCm, p.assumed, on, on)})`;
+  });
+  return `${status.parts.length === 1 ? "1 pieza" : `${status.parts.length} piezas`}, ${status.stitches.toLocaleString("es-CL")} puntos en total: ${items.join("; ")}.`;
 }
 
 /** ¿El visor muestra las siluetas (sin relleno) en vez del 3D? */

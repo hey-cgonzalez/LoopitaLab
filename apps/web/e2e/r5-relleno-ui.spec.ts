@@ -13,13 +13,13 @@ test.describe("Relleno estimado sin WebGL", () => {
     await page.goto("/dev/amigurumi?demo=fixture-a&sinwebgl=1");
     if (isMobile) await page.getByRole("tablist", { name: "Zonas del estudio" }).getByRole("tab", { name: "3D" }).click();
     await expect(page.getByTestId("visor-3d")).toHaveAttribute("data-mode", "sin-webgl");
-    await expect(page.getByTestId("silueta-sin-relleno")).toContainText("Las siluetas se muestran sin relleno");
+    await expect(page.getByTestId("silueta-sin-relleno")).toContainText("Las siluetas no llevan relleno");
     await expect(page.getByTestId("silueta").first()).toContainText("Silueta sin relleno");
     await expect(page.getByTestId("visor-3d-relleno-etiqueta")).toHaveCount(0);
     await expect(page.getByTestId("visor-3d-sin-relleno-parte")).toHaveCount(0);
     await expect(page.getByTestId("visor-3d-medidas")).toHaveCount(0);
-    await expect(page.getByTestId("visor-3d-aviso")).toContainText("El relleno que ves es estimado: lo dibujamos solo en piezas que empiezan y terminan cerradas");
-    await expect(page.getByTestId("visor-3d-aviso")).toContainText("las medidas que mostramos son sin relleno");
+    await expect(page.getByTestId("visor-3d-aviso")).toContainText("El relleno es una estimación y solo se dibuja en piezas cerradas");
+    await expect(page.getByTestId("visor-3d-aviso")).toContainText("las medidas son sin relleno");
     // La preferencia de vista no se toca ni entra al documento.
     expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBe("auto");
   });

@@ -134,8 +134,8 @@ describe("BUG-QA4-1: la muestra supuesta sale de una sola fuente (revisión T21,
 describe("casos F4 de textos de la interfaz", () => {
   it("F4-44, F4-54 y F4-79: el aviso de prototipo menciona el relleno y la tensión de amigurumi", () => {
     // validar con tejedora (textos de T18).
-    expect(VIEWER_3D_TEXTS.avisoPrototipo).toContain("El relleno redondea la pieza y puede cambiar sus medidas");
-    expect(VIEWER_3D_TEXTS.avisoPrototipo).toContain("El amigurumi se teje más apretado que una muestra plana: teje una muestra con tu ganchillo");
+    expect(VIEWER_3D_TEXTS.avisoPrototipo).toContain("El relleno es una estimación");
+    expect(VIEWER_3D_TEXTS.avisoPrototipo).toContain("El amigurumi suele tejerse más apretado que una muestra plana, así que teje una muestra con tu ganchillo");
     expect(AMIGURUMI_TEXTS.muestra.ayuda).toContain("El amigurumi se teje apretado");
   });
 

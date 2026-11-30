@@ -106,19 +106,22 @@ describe("controlador con la preferencia", () => {
 describe("textos del relleno", () => {
   it("las medidas dicen «sin relleno» solo cuando la pieza se dibuja con relleno", () => {
     expect(measureText(12, 8, false)).toBe("≈ 12 cm de alto, ≈ 8 cm de ancho, estimación");
-    expect(measureText(12, 8, false, true)).toBe("≈ 12 cm de alto, ≈ 8 cm de ancho, sin relleno, estimación");
-    expect(measureText(12, 8, true, true)).toContain("sin relleno, estimación, supuesto");
+    expect(measureText(12, 8, false, true)).toBe("≈ 12 cm de alto y ≈ 8 cm de ancho (estimado, sin relleno)");
+    expect(measureText(12, 8, false, true, true)).toBe("aprox. 12 cm de alto y aprox. 8 cm de ancho (estimado, sin relleno)");
+    expect(measureText(12, 8, true, true)).toContain("(estimado, sin relleno, supuesto)");
   });
   it("el aviso de prototipo lleva la frase del relleno del ADR y conserva lo anterior", () => {
-    expect(T.avisoPrototipo).toContain("El relleno que ves es estimado: lo dibujamos solo en piezas que empiezan y terminan cerradas, y no sabe cuánto vas a rellenar.");
-    expect(T.avisoPrototipo).toContain("El relleno cambia la forma y el tamaño; las medidas que mostramos son sin relleno.");
+    expect(T.avisoPrototipo).toContain("El relleno es una estimación y solo se dibuja en piezas cerradas; las medidas son sin relleno.");
     expect(T.avisoPrototipo).toContain("teje una muestra con tu ganchillo");
   });
   it("etiqueta, interruptores y siluetas", () => {
     expect(T.rellenoEtiqueta).toBe("Relleno estimado");
     expect(T.rellenoGlobal).toBe("Ver sin relleno");
     expect(T.rellenoGlobalAyuda).toBe("Muestra las piezas sin relleno. No cambia el diseño.");
-    expect(T.rellenoParte).toBe("Ver esta pieza sin relleno (solo ahora)");
+    expect(T.rellenoParte).toBe("Ver esta pieza sin relleno (solo por ahora)");
+    expect(T.rellenoExplicacion).toBe("Solo en piezas que empiezan y terminan cerradas, como una bola o una cabeza. No sabe cuánto vas a rellenar.");
+    expect(T.rellenoParteAyuda).toBe("Vale solo en esta sesión: al recargar, vuelve el relleno estimado.");
+    expect(T.siluetaSinRelleno).toBe("Las siluetas no llevan relleno: el relleno estimado solo se ve en la vista 3D.");
     expect(T.siluetaEtiqueta).toBe("Silueta sin relleno");
   });
 });
