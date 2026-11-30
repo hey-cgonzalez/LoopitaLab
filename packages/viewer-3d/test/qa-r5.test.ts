@@ -535,10 +535,28 @@ describe("QA R5: peores casos de rendimiento (informados; topes holgados)", () =
     const parts: Part[] = [];
     for (let i = 0; i < 30; i++) parts.push(readPart(roundPieceText(`p${i}`, 6, 6, 18), `p${i}`));
     const pattern = withYarns(parts);
-    const sAuto = time(() => buildScene({ pattern, metrics: () => METRICS, stuffing: { mode: "auto" } }), 6);
-    const sOff = time(() => buildScene({ pattern, metrics: () => METRICS }), 6);
+    // Mediciones intercaladas y con calentamiento de las dos variantes: medir "auto" entero antes que "off"
+    // le cargaba el JIT frío a "auto" y en el runner de CI dio +108 % (local, +18 %).
+    const sceneAuto = () => buildScene({ pattern, metrics: () => METRICS, stuffing: { mode: "auto" } });
+    const sceneOff = () => buildScene({ pattern, metrics: () => METRICS });
+    for (let i = 0; i < 3; i++) {
+      sceneAuto();
+      sceneOff();
+    }
+    let sAuto = Infinity;
+    let sOff = Infinity;
+    for (let i = 0; i < 8; i++) {
+      let t0 = performance.now();
+      sceneAuto();
+      sAuto = Math.min(sAuto, performance.now() - t0);
+      t0 = performance.now();
+      sceneOff();
+      sOff = Math.min(sOff, performance.now() - t0);
+    }
     t.diagnostic(`30 partes cerradas de 28 vueltas (36 puntos): buildScene auto ${sAuto.toFixed(2)} ms, off ${sOff.toFixed(2)} ms (+${((100 * (sAuto - sOff)) / sOff).toFixed(0)} %)`);
-    assert.ok(sAuto <= 1.6 * sOff + 1, "el relleno no sube más de 60 % la escena completa");
+    // Local: +60 % como máximo. En CI, el runner compartido mete ruido: la cota escala con FACTOR (6 → 2,2 ×).
+    const ratio = process.env.CI ? 1 + (0.6 * FACTOR) / 3 : 1.6;
+    assert.ok(sAuto <= ratio * sOff + 1, `el relleno no sube más de ${Math.round((ratio - 1) * 100)} % la escena completa`);
   });
 });
 
