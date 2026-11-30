@@ -499,6 +499,7 @@ export default function VisorDemo({ data }: { data: DemoData }) {
         perf={perf}
         onHandle={onHandle}
         forceNoWebGL={noWebGL}
+        stuffingUi={false}
         rendererOptions={{ quality, toneMapping }}
       />
     </div>

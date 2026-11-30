@@ -10,6 +10,7 @@ import {
   perfSummary,
   pick,
   rng,
+  stuffingToggles,
   swatchHovers,
   textEdits,
   updatingSeen,
@@ -153,6 +154,71 @@ test("fixture A (escenario de referencia): texto, bloques, lanas y Colores plano
     expect.soft(s.spans.insideFeedbackWindow, "CA4-P5: validaciones dentro de una respuesta del editor").toBe(0);
   }
   expect(text.spans.n + blocks.spans.n, "la revisión diferida corrió").toBeGreaterThan(0);
+});
+
+test("R5-P3: editar con el relleno en \"auto\" no sube el p95 de edit-to-paint-3d más de 10 % frente a \"off\"; cambiar la preferencia, bajo el presupuesto", async ({ context }, info) => {
+  test.setTimeout(CPU_RATE > 1 ? 900_000 : 600_000);
+  const P3_MAX_RATIO = 1.1;
+  // Tolerancia absoluta de 2 ms: con p95 de unos pocos ms, 10 % es menos que el ruido del reloj.
+  const P3_NOISE_MS = 2;
+  type Run = { mode: "auto" | "off"; p95: number; p50: number; n: number; inflated: number; toggles: ReturnType<typeof pick> | null };
+  const runs: Run[] = [];
+  // Alternadas (off, auto, off, auto) con la misma semilla, para que la deriva de la máquina caiga en las dos.
+  for (const mode of ["off", "auto", "off", "auto"] as const) {
+    const page = await context.newPage();
+    await openAmigurumi(page, "referencia", { flat: FLAT_COLORS, cpuRate: CPU_RATE, stuffing: mode });
+    await expect(page.getByTestId("visor-3d-lienzo")).toHaveAttribute("data-mode", "full");
+    const inflated = await page.evaluate(() => (window as unknown as { __loopitaAmigurumi: { viewer(): { controller: { status: { stuffing: Array<{ state: string }> } } } } }).__loopitaAmigurumi.viewer().controller.status.stuffing.filter((x) => x.state === "inflated").length);
+    if (mode === "auto") expect(inflated, "el escenario de referencia tiene piezas infladas con \"auto\"").toBeGreaterThan(0);
+    else expect(inflated).toBe(0);
+    const rnd = rng(20261120);
+    await perfReset(page);
+    await textEdits(page, N, rnd);
+    await page.waitForTimeout(400);
+    const text = await perfSummary(page);
+    const t = pick(text, "edit-to-paint-3d", "text");
+    expect(t.n, "ediciones de texto medidas").toBeGreaterThanOrEqual(N - 2);
+    expect(text.dropped.viewer, "ediciones del 3D sin frame").toBe(0);
+    let toggles: Run["toggles"] = null;
+    if (mode === "auto") {
+      // Cambiar la preferencia en caliente (clic en "Ver sin relleno"), sin armar el documento de nuevo.
+      await perfReset(page);
+      await stuffingToggles(page, N, rng(20261121));
+      await page.waitForTimeout(400);
+      toggles = pick(await perfSummary(page), "edit-to-paint-3d", "stuffing");
+      await page.getByTestId("visor-3d-sin-relleno").evaluate((el: HTMLInputElement) => {
+        if (el.checked) el.click(); // vuelve a "auto" para dejar la página como estaba
+      });
+    }
+    runs.push({ mode, p95: t.p95 ?? Infinity, p50: t.p50 ?? Infinity, n: t.n, inflated, toggles });
+    await page.close();
+  }
+  const mean = (mode: "auto" | "off", k: "p95" | "p50") => {
+    const xs = runs.filter((r) => r.mode === mode).map((r) => r[k]);
+    return xs.reduce((a, b) => a + b, 0) / xs.length;
+  };
+  const off95 = mean("off", "p95");
+  const auto95 = mean("auto", "p95");
+  const result = {
+    escenario: "referencia",
+    umbralMs: BUDGET_MS,
+    cpu: CPU_RATE,
+    p95Off: Math.round(off95 * 10) / 10,
+    p95Auto: Math.round(auto95 * 10) / 10,
+    p50Off: Math.round(mean("off", "p50") * 10) / 10,
+    p50Auto: Math.round(mean("auto", "p50") * 10) / 10,
+    razonP95: Math.round((auto95 / off95) * 1000) / 1000,
+    maxRazon: P3_MAX_RATIO,
+    corridas: runs,
+  };
+  report(info, "r5-p3", result);
+  info.annotations.push({ type: "latencia-visor", description: `R5-P3: texto p95 off ${result.p95Off} ms, auto ${result.p95Auto} ms (x${result.razonP95}); cambiar preferencia p95 ${runs.filter((r) => r.toggles).map((r) => r.toggles!.p95).join("/")} ms` });
+  expect(auto95, "R5-P3: p95 de edit-to-paint-3d con \"auto\" frente a \"off\"").toBeLessThanOrEqual(off95 * P3_MAX_RATIO + P3_NOISE_MS);
+  for (const r of runs.filter((x) => x.toggles)) {
+    expect(r.toggles!.n, "cambios de preferencia medidos").toBeGreaterThanOrEqual(N - 5);
+    expect.soft(r.toggles!.p95 ?? Infinity, "R5-P3: p95 de cambiar la preferencia").toBeLessThan(BUDGET_MS);
+  }
+  expect.soft(auto95, "R5-P3: p95 con \"auto\" bajo el presupuesto").toBeLessThan(BUDGET_MS);
 });
 
 test("vista previa de una lana al pasar el cursor (CA4-P10)", async ({ page }, info) => {

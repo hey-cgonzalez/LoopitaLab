@@ -28,6 +28,8 @@ export function inputOrigin(target: EventTarget | null): InputOrigin {
   if (el.closest('[data-testid="part-text-editor"]')) return "text";
   if (el.closest('[data-testid="block-editor"]')) return "blocks";
   if (el.closest('[data-testid="visor-3d-colores-planos"]')) return "flat";
+  // "Ver sin relleno" y "Ver esta pieza sin relleno" (R5-P3): cambian la preferencia, no el documento.
+  if (el.closest('[data-testid="visor-3d-sin-relleno"], [data-testid="visor-3d-sin-relleno-parte"]')) return "stuffing";
   if (el.closest('[data-testid="color-picker"], [data-zone="yarns"]')) return "yarn";
   return "other";
 }

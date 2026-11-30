@@ -21,7 +21,7 @@ import { summarize, type Summary } from "../render-bench.ts";
  */
 
 /** De dónde vino la entrada (lo decide quien instala el recolector mirando `event.target`). */
-export type InputOrigin = "text" | "blocks" | "yarn" | "flat" | "other";
+export type InputOrigin = "text" | "blocks" | "yarn" | "flat" | "stuffing" | "other";
 export type ViewerMetric = "edit-to-feedback" | "edit-to-paint-3d" | "hover-to-paint-3d";
 
 export interface ViewerPerfDeps {

@@ -168,7 +168,10 @@ test.describe("Estudio amigurumi: teclado, foco y anuncios", () => {
     await expect(flat).toBeChecked();
     const box = (await flat.boundingBox())!;
     expect(box.width, "casilla de al menos 20 px").toBeGreaterThanOrEqual(20);
-    // Tab sigue por el nivel de detalle (un solo grupo de opciones) y luego al visor: el orden es el de la pantalla.
+    // Tab sigue por «Ver sin relleno» (R5), el nivel de detalle (un solo grupo de opciones) y luego el visor: el orden
+    // es el de la pantalla.
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("visor-3d-sin-relleno")).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("visor-3d-lienzo")).toBeFocused();

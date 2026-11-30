@@ -44,7 +44,9 @@ export async function watchLongTasks(page: Page): Promise<void> {
 export const longTasks = (page: Page) => page.evaluate(() => (window as unknown as W).__loopitaLongTasks ?? []);
 
 /** Abre el estudio con un patrón de demostración y el modo de medición. `flat`: "Colores planos" (A/B). */
-export async function openAmigurumi(page: Page, demo: string, opts: { flat?: boolean; cpuRate?: number } = {}): Promise<void> {
+export async function openAmigurumi(page: Page, demo: string, opts: { flat?: boolean; cpuRate?: number; stuffing?: "auto" | "off" } = {}): Promise<void> {
+  // R5: la preferencia de relleno que lee el estudio ("auto" por omisión).
+  if (opts.stuffing) await page.addInitScript((v) => localStorage.setItem("loopita:vista:relleno", v), opts.stuffing);
   if (opts.flat) await page.addInitScript(() => localStorage.setItem("loopita:vista:colores-planos", "1"));
   if ((opts.cpuRate ?? 1) > 1) {
     const cdp = await page.context().newCDPSession(page);
@@ -218,6 +220,15 @@ export async function colorClicks(page: Page, n: number, rnd: Rng): Promise<void
 /** CA4-P3: `n` clics en "Colores planos". */
 export async function flatToggles(page: Page, n: number, rnd: Rng): Promise<void> {
   const p = await center(page.getByTestId("visor-3d-colores-planos"));
+  for (let k = 0; k < n; k++) {
+    await page.mouse.click(p.x, p.y);
+    await pause(page, rnd);
+  }
+}
+
+/** R5-P3: `n` clics en "Ver sin relleno" (cambiar la preferencia de relleno en caliente). */
+export async function stuffingToggles(page: Page, n: number, rnd: Rng): Promise<void> {
+  const p = await center(page.getByTestId("visor-3d-sin-relleno"));
   for (let k = 0; k < n; k++) {
     await page.mouse.click(p.x, p.y);
     await pause(page, rnd);

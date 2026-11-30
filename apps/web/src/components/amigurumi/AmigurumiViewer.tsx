@@ -13,6 +13,7 @@ import { ViewerController, type ViewerStatus } from "./controller.ts";
 import { Silhouettes } from "./Silhouettes.tsx";
 import { AMIGURUMI_TEXTS } from "@/lib/amigurumi/texts.ts";
 import { activeViewerPerf } from "@/lib/amigurumi/viewer-perf.ts";
+import { hasInflatedPart, inflatedPartIds, offerPartToggle, pruneOffParts, readStuffingMode, toggleOffPart, writeStuffingMode, type StuffingMode } from "./stuffing-pref.ts";
 import { measureText, VIEWER_3D_TEXTS as T } from "./texts.ts";
 
 const A11Y = AMIGURUMI_TEXTS.a11y;
@@ -70,6 +71,12 @@ export interface AmigurumiViewerProps {
    * solo las usa `/dev/visor-3d` para medir; la aplicación las deja por omisión hasta el selector de calidad (R7).
    */
   rendererOptions?: Pick<ThreeRendererOptions, "quality" | "toneMapping">;
+  /**
+   * Interfaz del relleno estimado (R5, ADR 0015). Por omisión (`true`) el visor lee la preferencia `loopita:vista:relleno`
+   * ("auto" por omisión), se la pasa al controlador y muestra la etiqueta y los interruptores. `/dev/visor-3d` la apaga
+   * (`false`) porque maneja el A/B del relleno con `setStuffing` y parte de "off".
+   */
+  stuffingUi?: boolean;
 }
 
 export interface ViewerPick {
@@ -98,7 +105,7 @@ const FOV = 40;
  * entran en el JS inicial de ninguna ruta. `frameloop="demand"`: dibuja solo cuando algo cambia. El renderer es
  * imperativo (`@loopitalab/viewer-3d/three`) y el documento llega por `source`, sin pasar por el árbol de React.
  */
-export default function AmigurumiViewer({ source, controls, perf = false, onHandle, heightPx = 520, describedBy, onPick, onStatus, anchorTarget = null, positioning = false, rendererOptions }: AmigurumiViewerProps) {
+export default function AmigurumiViewer({ source, controls, perf = false, onHandle, heightPx = 520, describedBy, onPick, onStatus, anchorTarget = null, positioning = false, rendererOptions, stuffingUi = true }: AmigurumiViewerProps) {
   const descId = useId();
   const [status, setStatus] = useState<ViewerStatus | null>(null);
   const [lost, setLost] = useState(false);
@@ -106,6 +113,11 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
   const [picked, setPicked] = useState<(PickResult & { name: string; roundNumber: number | null }) | null>(null);
   const [description, setDescription] = useState("");
   const [counters, setCounters] = useState<string>("");
+  // Relleno estimado (R5): la preferencia global se recuerda en este navegador; la de cada parte, solo en la sesión
+  // (estado en memoria). Ninguna va en el documento (regla de oro 1). El visor se monta solo en el cliente.
+  const [stuffMode, setStuffMode] = useState<StuffingMode>(() => (stuffingUi ? readStuffingMode() : "off"));
+  const [offParts, setOffParts] = useState<string[]>([]);
+  const [stuffNote, setStuffNote] = useState("");
   const flat = useSyncExternalStore(controls.subscribe, controls.getFlatColors, () => false);
   const pattern = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
 
@@ -144,7 +156,21 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
       refreshAnchor();
     },
     flatColors: controls.flatColors,
+    stuffing: { mode: stuffMode },
   });
+
+  // Preferencia → controlador (rearma solo las partes cuyo relleno cambia).
+  useEffect(() => {
+    if (!stuffingUi) return;
+    controllerRef.current?.setStuffing({ mode: stuffMode, ...(offParts.length > 0 ? { offParts } : {}) });
+  }, [stuffingUi, stuffMode, offParts]);
+
+  // Una parte que ya no existe sale de la lista de la sesión.
+  useEffect(() => {
+    if (!status || status.parts.length === 0) return;
+    const ids = status.parts.map((p) => p.partId);
+    setOffParts((cur) => (cur.every((id) => ids.includes(id)) ? cur : pruneOffParts(cur, ids)));
+  }, [status]);
 
   useEffect(() => {
     refreshAnchor();
@@ -197,8 +223,8 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
   // Descripción accesible (sección 8): partes, copias y medidas estimadas, del motor. La descripción completa
   // (`describeWritten`, con vueltas y posiciones) la agrega el estudio en T14, que ya carga `pattern-render`.
   useEffect(() => {
-    setDescription(sceneDescription(status));
-  }, [status]);
+    setDescription(sceneDescription(status, stuffingUi && !showSilhouettesNow(status, lost)));
+  }, [status, lost, stuffingUi]);
 
   useEffect(() => {
     if (!perf) return;
@@ -360,10 +386,23 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
 
   const mode = status?.mode ?? "full";
   const showSilhouettes = lost || mode === "silhouettes";
+  // Las siluetas son sin relleno (ADR 0015): ni etiqueta ni interruptores.
+  const inflated = stuffingUi && !showSilhouettes && status ? inflatedPartIds(status.stuffing) : new Set<string>();
+  const stateOf = (id: string) => status?.stuffing.find((s) => s.partId === id)?.state;
+  const changeStuffMode = (off: boolean) => {
+    const next: StuffingMode = off ? "off" : "auto";
+    setStuffMode(next);
+    writeStuffingMode(next);
+  };
+  const togglePart = (id: string, name: string) => {
+    const wasOff = offParts.includes(id);
+    setOffParts((cur) => toggleOffPart(cur, id));
+    setStuffNote(wasOff ? T.rellenoParteInactiva(name) : T.rellenoParteActiva(name));
+  };
   const assumed = status?.parts.some((p) => p.assumed) ?? false;
 
   return (
-    <section className="grid gap-3" aria-label="Vista 3D" data-testid="visor-3d">
+    <section className="grid gap-3" aria-label="Vista 3D" data-testid="visor-3d" data-stuffing-mode={stuffingUi ? stuffMode : undefined}>
       {/* Regla de oro 8 (sección 7, enmienda C-11): siempre visible y sin botón para cerrarlo. */}
       <p className="rounded-md border border-borde bg-superficie px-3 py-2 text-sm" role="note" data-testid="visor-3d-aviso">
         {T.avisoPrototipo}
@@ -373,6 +412,12 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
           <input type="checkbox" className="size-5 accent-marino" checked={flat} onChange={(e) => controls.setFlatColors(e.target.checked)} aria-describedby={`${descId}-planos`} data-testid="visor-3d-colores-planos" />
           {T.coloresPlanos}
         </label>
+        {stuffingUi ? (
+          <label className="inline-flex items-center gap-2">
+            <input type="checkbox" className="size-5 accent-marino" checked={stuffMode === "off"} onChange={(e) => changeStuffMode(e.target.checked)} aria-describedby={`${descId}-relleno`} data-testid="visor-3d-sin-relleno" />
+            {T.rellenoGlobal}
+          </label>
+        ) : null}
         <fieldset className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
           <legend className="sr-only">{T.nivel}</legend>
           <span aria-hidden="true">{T.nivel}:</span>
@@ -393,6 +438,21 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
       <p id={`${descId}-planos`} className="text-sm text-tinta-suave">
         {T.coloresPlanosAyuda}
       </p>
+      {stuffingUi ? (
+        <p id={`${descId}-relleno`} className="text-sm text-tinta-suave">
+          {T.rellenoGlobalAyuda}
+        </p>
+      ) : null}
+      {inflated.size > 0 ? (
+        <div className="grid gap-1 text-sm">
+          <p role="status" aria-describedby={`${descId}-relleno-expl`} className="w-fit rounded-full bg-marino px-3 py-1 font-semibold text-white" data-testid="visor-3d-relleno-etiqueta">
+            {T.rellenoEtiqueta}
+          </p>
+          <p id={`${descId}-relleno-expl`} className="text-tinta-suave" data-testid="visor-3d-relleno-explicacion">
+            {T.rellenoExplicacion}
+          </p>
+        </div>
+      ) : null}
       {mode === "degraded" ? (
         <p className="text-sm" role="status">
           {T.sobreRecomendado}
@@ -457,11 +517,36 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
             {status.parts.map((p) => (
               <li key={p.partId}>
                 {p.name}
-                {p.copies > 1 ? ` (× ${p.copies})` : ""}: {measureText(p.heightCm, p.widthCm, p.assumed)}
+                {p.copies > 1 ? ` (× ${p.copies})` : ""}: {measureText(p.heightCm, p.widthCm, p.assumed, inflated.has(p.partId))}
+                {stuffingUi && !showSilhouettes && offerPartToggle(stuffMode, stateOf(p.partId), p.partId, offParts) ? (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      aria-pressed={offParts.includes(p.partId)}
+                      aria-describedby={`${descId}-parte`}
+                      onClick={() => togglePart(p.partId, p.name)}
+                      className={`rounded-full border-2 border-marino px-2.5 py-1 text-sm font-bold ${offParts.includes(p.partId) ? "bg-marino text-white" : ""}`}
+                      data-testid="visor-3d-sin-relleno-parte"
+                      data-part-id={p.partId}
+                    >
+                      {T.rellenoParte}
+                      <span className="sr-only">: {p.name}</span>
+                    </button>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>
           {assumed ? <p className="text-tinta-suave">{T.muestraSupuesta}</p> : null}
+          {stuffingUi && !showSilhouettes && stuffMode === "auto" && (inflated.size > 0 || offParts.length > 0) ? (
+            <p id={`${descId}-parte`} className="text-tinta-suave">
+              {T.rellenoParteAyuda}
+            </p>
+          ) : null}
+          <p role="status" className="sr-only" data-testid="visor-3d-relleno-anuncio">
+            {stuffNote}
+          </p>
         </div>
       ) : null}
 
@@ -553,10 +638,20 @@ class AnchorMarker {
 }
 
 /** "2 piezas: Cuerpo (≈ 9,2 cm de alto, …); Oreja, 2 copias (…)." */
-function sceneDescription(status: ViewerStatus | null): string {
+function sceneDescription(status: ViewerStatus | null, withStuffing: boolean): string {
   if (!status || status.parts.length === 0) return "";
-  const items = status.parts.map((p) => `${p.name}${p.copies > 1 ? `, ${p.copies} copias` : ""} (${measureText(p.heightCm, p.widthCm, p.assumed)})`);
-  return `${status.parts.length === 1 ? "1 pieza" : `${status.parts.length} piezas`}, ${status.stitches.toLocaleString("es-CL")} puntos en total: ${items.join("; ")}.`;
+  const inflated = withStuffing ? inflatedPartIds(status.stuffing) : new Set<string>();
+  const items = status.parts.map((p) => `${p.name}${p.copies > 1 ? `, ${p.copies} copias` : ""} (${measureText(p.heightCm, p.widthCm, p.assumed, inflated.has(p.partId))})`);
+  const base = `${status.parts.length === 1 ? "1 pieza" : `${status.parts.length} piezas`}, ${status.stitches.toLocaleString("es-CL")} puntos en total: ${items.join("; ")}.`;
+  if (inflated.size === 0) return base;
+  // Relleno estimado (R5): se menciona por cada pieza inflada, y el aviso de que las medidas son sin relleno.
+  const names = status.parts.filter((p) => inflated.has(p.partId)).map((p) => p.name);
+  return `${base} ${T.conRellenoEstimado}: ${names.join(", ")}.`;
+}
+
+/** ¿El visor muestra las siluetas (sin relleno) en vez del 3D? */
+function showSilhouettesNow(status: ViewerStatus | null, lost: boolean): boolean {
+  return lost || status?.mode === "silhouettes";
 }
 
 /** Número visible de la vuelta concreta `index` (de `concreteRounds`, el motor). */
