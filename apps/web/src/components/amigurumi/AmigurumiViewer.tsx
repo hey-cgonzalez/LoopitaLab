@@ -402,12 +402,12 @@ export default function AmigurumiViewer({ source, controls, perf = false, onHand
   const assumed = status?.parts.some((p) => p.assumed) ?? false;
 
   return (
-    <section className="grid gap-3" aria-label="Vista 3D" data-testid="visor-3d" data-stuffing-mode={stuffingUi ? stuffMode : undefined}>
+    <section className="grid gap-2 sm:gap-3" aria-label="Vista 3D" data-testid="visor-3d" data-stuffing-mode={stuffingUi ? stuffMode : undefined}>
       {/* Regla de oro 8 (sección 7, enmienda C-11): siempre visible y sin botón para cerrarlo. */}
-      <p className="rounded-md border border-borde bg-superficie px-3 py-2 text-sm" role="note" data-testid="visor-3d-aviso">
+      <p className="rounded-md border border-borde bg-superficie px-3 py-2 text-[13px] leading-snug sm:text-sm sm:leading-normal" role="note" data-testid="visor-3d-aviso">
         {T.avisoPrototipo}
       </p>
-      <div className="flex flex-wrap items-center gap-4 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:gap-y-2">
         <label className="inline-flex items-center gap-2">
           <input type="checkbox" className="size-5 accent-marino" checked={flat} onChange={(e) => controls.setFlatColors(e.target.checked)} aria-describedby={`${descId}-planos`} data-testid="visor-3d-colores-planos" />
           {T.coloresPlanos}
