@@ -66,6 +66,43 @@ function useCompactLayout(): boolean {
   return useSyncExternalStore(subscribeWide, () => !window.matchMedia("(min-width: 1024px)").matches, () => false);
 }
 
+/** Alto del lienzo en la vista normal del estudio (escritorio) y en el celular. */
+const VIEWER_HEIGHT = 460;
+const VIEWER_HEIGHT_COMPACT = 360;
+
+/**
+ * Alto del lienzo para que el visor llene su mitad en "Posicionar" ampliado: desde el borde superior del lienzo hasta
+ * el fondo de la mitad (`pane`, alto fijo por la grilla). Lo que va debajo del lienzo (ayudas, punto elegido) queda al
+ * desplazar la mitad. Lo de arriba no depende del alto aplicado, así que el cálculo no oscila.
+ */
+function useFillHeight(active: boolean, pane: React.RefObject<HTMLDivElement | null>, content: React.RefObject<HTMLDivElement | null>): number {
+  const [height, setHeight] = useState(VIEWER_HEIGHT);
+  const applied = useRef(VIEWER_HEIGHT);
+  applied.current = height;
+  useEffect(() => {
+    if (!active) {
+      setHeight(VIEWER_HEIGHT);
+      return;
+    }
+    const paneEl = pane.current;
+    const contentEl = content.current;
+    if (!paneEl || !contentEl) return;
+    const measure = () => {
+      const frame = contentEl.querySelector<HTMLElement>("[data-testid=visor-3d-lienzo]")?.parentElement;
+      if (!frame) return;
+      const above = frame.getBoundingClientRect().top - contentEl.getBoundingClientRect().top;
+      const next = Math.max(VIEWER_HEIGHT_COMPACT, Math.floor(paneEl.clientHeight - above - 4));
+      if (Math.abs(next - applied.current) > 2) setHeight(next);
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(paneEl);
+    ro.observe(contentEl);
+    measure();
+    return () => ro.disconnect();
+  }, [active, pane, content]);
+  return active ? height : VIEWER_HEIGHT;
+}
+
 function inTextField(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el || !el.tagName) return false;
@@ -238,6 +275,14 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
   /** "Cosida" elegido para una pieza que todavía no tiene ancla (estado de la interfaz, nunca del documento). */
   const [surfaceChoice, setSurfaceChoice] = useState<PartRef | null>(null);
   const [posNotice, setPosNotice] = useState<string | null>(null);
+  /**
+   * "Posicionar" en escritorio amplía la vista a todo el estudio: el 3D en una mitad y las opciones en la otra.
+   * Las columnas de partes y editor solo se ocultan (siguen montadas: no se pierde el texto ni el cursor).
+   */
+  const expanded = positioning && !compact;
+  const viewPane = useRef<HTMLDivElement>(null);
+  const viewContent = useRef<HTMLDivElement>(null);
+  const fillHeight = useFillHeight(expanded, viewPane, viewContent);
   /** Piezas sin ubicar según la escena (`placed: false`); null sin escena (se usa el `layout`). */
   const [sceneUnplaced, setSceneUnplaced] = useState<{ key: string; refs: PartRef[] } | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
@@ -472,7 +517,7 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
     window.document.getElementById(`wtab-${to}`)?.focus();
   };
 
-  const show = (t: Tab) => (tab === t ? "flex" : "hidden lg:flex");
+  const show = (t: Tab) => (expanded ? "hidden" : tab === t ? "flex" : "hidden lg:flex");
   const panelA11y = (t: Tab) => (compact ? { role: "tabpanel" as const, "aria-labelledby": `wtab-${t}` } : {});
   const isAi = doc.origin.kind !== "manual";
   const pendingRecovered = recovery?.pendingText ? Object.keys(recovery.pendingText).length : 0;
@@ -482,6 +527,16 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
   const whereOf = (r: PartRef) => (description.ok ? (description.placements.find((x) => x.part === r.part && x.copy === r.copy)?.text ?? null) : null);
   const unplacedRefs = sceneUnplaced ? sceneUnplaced.refs : unplacedFromLayout(deferredDoc);
   const manyPieces = refs.length > 1;
+  const undoRedo = (
+    <>
+      <button type="button" className={BTN} onClick={() => store.undo()} disabled={!state.canUndo} data-testid="undo">
+        {T.editor.deshacer}
+      </button>
+      <button type="button" className={BTN} onClick={() => store.redo()} disabled={!state.canRedo} data-testid="redo">
+        {T.editor.rehacer}
+      </button>
+    </>
+  );
 
   return (
     <div data-studio className="flex min-h-[30rem] min-w-0 flex-1 flex-col" data-testid="written-studio">
@@ -591,12 +646,8 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
               </h2>
               <div className="flex flex-wrap gap-2">
                 <SyntaxHelpButton open={help.open} onClick={help.toggle} controls={SYNTAX_HELP_ID} />
-                <button type="button" className={BTN} onClick={() => store.undo()} disabled={!state.canUndo} data-testid="undo">
-                  {T.editor.deshacer}
-                </button>
-                <button type="button" className={BTN} onClick={() => store.redo()} disabled={!state.canRedo} data-testid="redo">
-                  {T.editor.rehacer}
-                </button>
+                {/* Con "Posicionar" ampliado, Deshacer y Rehacer van en la cabecera de la vista (esta columna se oculta). */}
+                {expanded ? null : undoRedo}
               </div>
             </div>
             <div role="tablist" aria-label="Forma de editar" className="flex flex-wrap gap-2" data-testid="editor-tabs">
@@ -677,95 +728,112 @@ export function WrittenStudio({ document: initial, updatedAt, ownerId, draftIssu
           <Shortcuts />
         </div>
 
-        <div id="wpanel-view" {...panelA11y("view")} className={`${show("view")} relative min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain`} data-column="view">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold">{T.vista.titulo}</h2>
-            <button
-              ref={positionToggle}
-              type="button"
-              aria-pressed={positioning}
-              aria-describedby={`${descId}-pos`}
-              onClick={(e) => {
-                focusPanelNext.current = e.detail === 0; // `detail` 0: se activó con el teclado
-                setPositioning((v) => !v);
-                setPosNotice(null);
-                if (!positioning) onPosTarget({ part: selected.id, copy: 0 });
-              }}
-              className={`${BTN} ${positioning ? "bg-marino text-white" : ""}`}
-              data-testid="position-mode"
-            >
-              {T.vista.posicionar}
-            </button>
-            <p id={`${descId}-pos`} className="basis-full text-sm text-tinta-suave">
-              {positioning ? (posMode === "surface" ? T.posicion.tocarAyuda : T.posicion.tocarElegir) : T.vista.posicionarAyuda}
+        <div
+          id="wpanel-view"
+          {...panelA11y("view")}
+          className={expanded ? "relative col-span-full grid min-h-0 grid-cols-2 gap-4" : `${show("view")} relative min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain`}
+          data-column="view"
+          data-expanded={expanded ? "true" : undefined}
+        >
+          {/* Mitad del 3D (solo con "Posicionar" ampliado; si no, `contents` y la columna queda como siempre). */}
+          <div ref={viewPane} className={expanded ? "min-h-0 overflow-y-auto overscroll-contain" : "contents"} data-testid="view-pane-model">
+            <div ref={viewContent} className={expanded ? "flex flex-col gap-3" : "contents"}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-base font-bold">{T.vista.titulo}</h2>
+                {expanded ? <div className="ml-auto flex flex-wrap gap-2">{undoRedo}</div> : null}
+                <button
+                  ref={positionToggle}
+                  type="button"
+                  aria-pressed={positioning}
+                  aria-describedby={`${descId}-pos`}
+                  onClick={(e) => {
+                    focusPanelNext.current = e.detail === 0; // `detail` 0: se activó con el teclado
+                    setPositioning((v) => !v);
+                    setPosNotice(null);
+                    if (!positioning) onPosTarget({ part: selected.id, copy: 0 });
+                  }}
+                  className={`${BTN} ${positioning ? "bg-marino text-white" : ""}`}
+                  data-testid="position-mode"
+                >
+                  {T.vista.posicionar}
+                </button>
+                <p id={`${descId}-pos`} className="basis-full text-sm text-tinta-suave">
+                  {positioning ? (posMode === "surface" ? T.posicion.tocarAyuda : T.posicion.tocarElegir) : T.vista.posicionarAyuda}
+                </p>
+              </div>
+              {/* Con "Posicionar" ampliado, el medidor pasa a la mitad de las opciones y deja más alto al 3D. */}
+              {expanded ? null : <LimitsMeter limits={limits} />}
+              <AmigurumiViewerLoader
+                source={store}
+                controls={controls}
+                perf={perf}
+                forceNoWebGL={forceNoWebGL}
+                heightPx={compact ? VIEWER_HEIGHT_COMPACT : fillHeight}
+                describedBy={descId}
+                onPick={onPick}
+                onStatus={onViewerStatus}
+                anchorTarget={positioning ? target : null}
+                positioning={positioning}
+                onHandle={(h) => {
+                  viewerRef.current = h;
+                  if (h) applyHighlight();
+                }}
+              />
+            </div>
+          </div>
+          {/* Mitad de las opciones con "Posicionar" ampliado; en la vista normal, debajo del visor (`contents`). */}
+          <div className={expanded ? "flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain" : "contents"} data-testid="view-pane-options">
+            {/* Debajo del visor: activar "Posicionar" no mueve el 3D. */}
+            {expanded ? <LimitsMeter limits={limits} /> : null}
+            {positioning ? (
+              <div
+                ref={positionPanel}
+                onKeyDown={(e) => {
+                  // Escape cierra "Posicionar" y devuelve el foco al botón (salvo que un control abierto ya haya usado la tecla).
+                  if (e.key !== "Escape" || e.defaultPrevented) return;
+                  e.preventDefault();
+                  setPositioning(false);
+                  setPosNotice(null);
+                  positionToggle.current?.focus();
+                }}
+              >
+                <PositionPanel
+                  store={store}
+                  doc={doc}
+                  target={target}
+                  onTarget={onPosTarget}
+                  mode={posMode}
+                  onMode={onPosMode}
+                  whereText={whereOf(target)}
+                  notice={posNotice}
+                  onNotice={setPosNotice}
+                  announce={setAnnounce}
+                  viewerReady={viewerReady}
+                />
+                <p className="mt-1 text-sm text-tinta-suave">{A11Y.posicionarCerrar}</p>
+              </div>
+            ) : null}
+            <AssemblyPanel
+              store={store}
+              assembly={doc.assembly}
+              placements={description.ok ? description.placements : null}
+              showWhere={manyPieces || deferredDoc.layout !== undefined}
+              unplaced={manyPieces ? unplacedLabels(deferredDoc, unplacedRefs) : []}
+              announce={setAnnounce}
+            />
+            <details className="rounded-xl border-2 border-linea bg-superficie px-3 py-2 text-sm" data-testid="written-description">
+              <summary className="cursor-pointer font-bold">{T.vista.descripcionTitulo}</summary>
+              <p className="mt-1 text-tinta-suave">{T.vista.descripcionAyuda}</p>
+              <p className="mt-2 whitespace-pre-line">{description.text}</p>
+            </details>
+            {/*
+             * Texto que lee el visor con `aria-describedby`: va fuera del `<details>` porque su contenido, cerrado, puede no
+             * entrar al árbol de accesibilidad. `hidden`: un lector lo usa como descripción, pero no se lee dos veces.
+             */}
+            <p id={descId} hidden data-testid="written-description-text">
+              {description.text}
             </p>
           </div>
-          <LimitsMeter limits={limits} />
-          <AmigurumiViewerLoader
-            source={store}
-            controls={controls}
-            perf={perf}
-            forceNoWebGL={forceNoWebGL}
-            heightPx={compact ? 360 : 460}
-            describedBy={descId}
-            onPick={onPick}
-            onStatus={onViewerStatus}
-            anchorTarget={positioning ? target : null}
-            positioning={positioning}
-            onHandle={(h) => {
-              viewerRef.current = h;
-              if (h) applyHighlight();
-            }}
-          />
-          {/* Debajo del visor: activar "Posicionar" no mueve el 3D. */}
-          {positioning ? (
-            <div
-              ref={positionPanel}
-              onKeyDown={(e) => {
-                // Escape cierra "Posicionar" y devuelve el foco al botón (salvo que un control abierto ya haya usado la tecla).
-                if (e.key !== "Escape" || e.defaultPrevented) return;
-                e.preventDefault();
-                setPositioning(false);
-                setPosNotice(null);
-                positionToggle.current?.focus();
-              }}
-            >
-              <PositionPanel
-                store={store}
-                doc={doc}
-                target={target}
-                onTarget={onPosTarget}
-                mode={posMode}
-                onMode={onPosMode}
-                whereText={whereOf(target)}
-                notice={posNotice}
-                onNotice={setPosNotice}
-                announce={setAnnounce}
-                viewerReady={viewerReady}
-              />
-              <p className="mt-1 text-sm text-tinta-suave">{A11Y.posicionarCerrar}</p>
-            </div>
-          ) : null}
-          <AssemblyPanel
-            store={store}
-            assembly={doc.assembly}
-            placements={description.ok ? description.placements : null}
-            showWhere={manyPieces || deferredDoc.layout !== undefined}
-            unplaced={manyPieces ? unplacedLabels(deferredDoc, unplacedRefs) : []}
-            announce={setAnnounce}
-          />
-          <details className="rounded-xl border-2 border-linea bg-superficie px-3 py-2 text-sm" data-testid="written-description">
-            <summary className="cursor-pointer font-bold">{T.vista.descripcionTitulo}</summary>
-            <p className="mt-1 text-tinta-suave">{T.vista.descripcionAyuda}</p>
-            <p className="mt-2 whitespace-pre-line">{description.text}</p>
-          </details>
-          {/*
-           * Texto que lee el visor con `aria-describedby`: va fuera del `<details>` porque su contenido, cerrado, puede no
-           * entrar al árbol de accesibilidad. `hidden`: un lector lo usa como descripción, pero no se lee dos veces.
-           */}
-          <p id={descId} hidden data-testid="written-description-text">
-            {description.text}
-          </p>
         </div>
       </div>
 
