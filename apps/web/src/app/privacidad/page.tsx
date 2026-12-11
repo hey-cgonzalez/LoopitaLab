@@ -64,7 +64,7 @@ export default function Page() {
           <li>Mientras tu cuenta esté activa, conservamos tus datos. Al eliminar tu cuenta, borramos tus datos personales, patrones, proyectos, notas, lanas, subidas y trabajos de IA. [PLAZO DE BORRADO DE COPIAS DE SEGURIDAD: por definir.]</li>
           <li>Registros de auditoría de Supabase Auth (por ejemplo, correo e IP de los eventos de acceso): Supabase puede conservarlos después de que elimines tu cuenta. [PLAZO]</li>
           <li>Registros de seguridad (eventos de uso para los límites diarios): 30 días. Confirmaciones de contraseña para acciones sensibles: 1 día. [PENDIENTE DE REVISIÓN LEGAL]</li>
-          <li>Registros técnicos del servidor web (Cloudflare): solo errores de la aplicación, sin el contenido de tus diseños, tu correo ni tus contraseñas: 7 días. [PENDIENTE DE REVISIÓN LEGAL]</li>
+          <li>Registros técnicos del servidor web (Cloudflare): los avisos de error que escribe la aplicación, que no incluyen tu correo, tus contraseñas ni el contenido de tus diseños, y los errores inesperados del servidor, que pueden incluir detalles técnicos de la solicitud que falló: 7 días. [PENDIENTE DE REVISIÓN LEGAL]</li>
           <li>Denuncias: si un patrón tuyo fue denunciado, conservamos su título, una huella digital (hash) del contenido y tu identificador interno para la moderación. El identificador se elimina al cerrar la denuncia o a los 180 días, lo que ocurra primero; el título y la huella se conservan [PLAZO]. [PENDIENTE DE REVISIÓN LEGAL]</li>
           <li>Denuncias y su resolución: [PLAZO].</li>
         </ul>

@@ -23,7 +23,9 @@ for (const path of PAGES) {
     const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
     expect(nonce, "la CSP trae nonce").toBeTruthy();
     expect(csp).toContain("'strict-dynamic'");
-    expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+    expect(csp).not.toMatch(/script-src[^;]*'unsafe-(inline|eval)'/);
+    // Una página con nonce no puede quedar en un caché compartido: se reutilizaría el nonce (revisión de P3, hallazgo 3).
+    expect((await response!.allHeaders())["cache-control"] ?? "", "Cache-Control de la página").toMatch(/no-store/);
     await waitForHydration(page.locator("body a").first());
     await page.waitForLoadState("networkidle");
     // Todos los scripts del HTML del servidor llevan el nonce de esta respuesta. Los que el runtime carga después

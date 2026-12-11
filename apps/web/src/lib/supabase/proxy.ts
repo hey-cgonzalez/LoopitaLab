@@ -15,7 +15,8 @@ const matches = (path: string, list: string[]) => list.some((p) => path === p ||
  */
 export async function updateSession(request: NextRequest, requestHeaders: Record<string, string> = {}) {
   // Cabeceras que siguen hacia la página: las de la solicitud (con las cookies de sesión ya refrescadas, porque
-  // `request.cookies.set` escribe en `request.headers`) más las del proxy, como la CSP con el nonce.
+  // `request.cookies.set` escribe en `request.headers`, en Next y en vinext, que la sincroniza en `_syncHeader` y
+  // reconstruye `cookies()` desde ella) más las del proxy, como la CSP con el nonce, que pisan a las del cliente.
   const forward = () => {
     const headers = new Headers(request.headers);
     for (const [k, v] of Object.entries(requestHeaders)) headers.set(k, v);
@@ -29,10 +30,13 @@ export async function updateSession(request: NextRequest, requestHeaders: Record
       getAll() {
         return request.cookies.getAll();
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet, headers) {
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
         response = forward();
         for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
+        // `@supabase/ssr` entrega las cabeceras que deben acompañar a las cookies (Cache-Control: private, no-store…):
+        // una respuesta con la sesión nueva nunca debe quedar en un caché compartido.
+        for (const [k, v] of Object.entries(headers ?? {})) response.headers.set(k, v);
       },
     },
   });
@@ -54,8 +58,10 @@ export async function updateSession(request: NextRequest, requestHeaders: Record
 
   if (redirectTo) {
     const redirect = NextResponse.redirect(redirectTo);
-    // Conserva las cookies de sesión recién refrescadas.
+    // Conserva las cookies de sesión recién refrescadas y sus cabeceras de caché.
     for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+    const cacheControl = response.headers.get("cache-control");
+    if (cacheControl) redirect.headers.set("cache-control", cacheControl);
     return redirect;
   }
   return response;
