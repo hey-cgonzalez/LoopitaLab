@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { partText, textLines, viewerMeasures } from "../support/amigurumi.ts";
-import { expect, expectSaved, stateFile, test } from "./support.ts";
+import { expect, expectSaved, openNewDesign, stateFile, test } from "./support.ts";
 
 /*
  * Editor de bloques con sesión (T15 de la fase 4). Cuenta: dani.
@@ -13,7 +13,7 @@ const unique = (base: string) => `${base} ${Date.now().toString(36)}`;
 const UUID = /\/disenos\/([0-9a-f-]{36})$/;
 
 async function createAmigurumi(page: Page, title: string): Promise<string> {
-  await page.goto("/disenos/nuevo");
+  await openNewDesign(page);
   await page.getByRole("radio", { name: /Amigurumi/ }).check();
   await page.getByLabel("Nombre del diseño", { exact: true }).fill(title);
   await page.getByRole("button", { name: "Crear amigurumi" }).click();
