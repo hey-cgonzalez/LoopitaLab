@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { DISPLAY_NAME_INVALID, FORBIDDEN_RANGES, parseDisplayName, sqlForbiddenClass } from "@/lib/profile/display-name";
 
 /** T20-I4 / T10b: el nombre visible rechaza controles y caracteres de formato invisibles (mismo conjunto que el CHECK). */
-const MIGRATION = new URL("../../../supabase/migrations/20261211120000_display_name_sin_controles.sql", import.meta.url);
+const MIGRATION = new URL("../../../supabase/migrations/20261211044614_display_name_sin_controles.sql", import.meta.url);
 
 describe("parseDisplayName", () => {
   it("acepta nombres normales, con tildes, eñe y emoji (también compuestos con ZWJ), y recorta espacios", () => {
