@@ -163,7 +163,10 @@ test.describe("Posicionar con sesión (WebGL)", () => {
     await expect(panel.getByTestId("position-rot-normal")).toHaveValue("30");
     await expect(lienzo(page)).toHaveAttribute("data-anchor", `${hit.round}:${hit.stitch - 1}`);
 
-    // CA4-V3: 4 vueltas más en la cabeza no mueven el ancla (se guarda el número visible).
+    // CA4-V3: 4 vueltas más en la cabeza no mueven el ancla (se guarda el número visible). "Posicionar" ampliado oculta
+    // las partes y el editor: se cierra para editar y se vuelve a abrir para ver el ancla.
+    await page.getByTestId("position-mode").click();
+    await expect(page.getByTestId("position-mode")).toHaveAttribute("aria-pressed", "false");
     await page.getByTestId("part-open").first().click();
     await caretToEnd(page);
     await page.keyboard.type("\nV13-16: 6 pb (6)");
@@ -173,6 +176,8 @@ test.describe("Posicionar con sesión (WebGL)", () => {
     await expect.poll(async () => (await stored()).parts[0]!.rounds.length).toBe(9);
     expect(ear0(await stored())?.at).toMatchObject({ round: hit.round, stitch: hit.stitch - 1 });
     await expect(whereItem(page, "oreja", 0)).toHaveText(whereText(hit.round, 16));
+    await page.getByTestId("position-mode").click();
+    await panel.getByTestId("position-target").selectOption({ label: "Oreja (1 de 2)" });
     await expect(lienzo(page)).toHaveAttribute("data-anchor", `${hit.round}:${hit.stitch - 1}`);
   });
 });
