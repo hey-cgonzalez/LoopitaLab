@@ -1,4 +1,7 @@
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { awaitHydrationOnNavigation, waitForHydration } from "./hidratacion.ts";
+
+export { waitForHydration };
 
 /*
  * Ayudas de las pruebas E2E del estudio (T13), sobre `/dev/estudio` (sin sesión ni Supabase).
@@ -12,6 +15,7 @@ import { test as base, expect, type Locator, type Page } from "@playwright/test"
 export const test = base.extend<{ pageProblems: string[] }>({
   pageProblems: [
     async ({ page }, use) => {
+      awaitHydrationOnNavigation(page);
       const problems: string[] = [];
       page.on("console", (m) => {
         if (m.type() !== "error") return;
@@ -43,6 +47,7 @@ export type Cell = readonly [x: number, y: number];
 export async function openStudio(page: Page, query = "forma=tubo&reps=3"): Promise<void> {
   await page.goto(`/dev/estudio?${query}`);
   await expect(chart(page)).toBeVisible();
+  await waitForHydration(chart(page));
   await expect(page.getByTestId("preview-canvas")).toBeAttached();
   await page.waitForFunction(() => document.readyState === "complete" && Number((document.querySelector("[data-testid=chart-canvas]") as HTMLElement | null)?.dataset.cellPx) > 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));

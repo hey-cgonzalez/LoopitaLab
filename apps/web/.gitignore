@@ -8,3 +8,6 @@
 /.next-e2e-sesion/
 # Builds paralelos de agentes o pruebas (p. ej. .next-t8): nunca se versionan
 /.next*/
+/dist/
+.vinext/
+.cloudflare/

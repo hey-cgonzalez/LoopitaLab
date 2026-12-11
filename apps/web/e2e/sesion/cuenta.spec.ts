@@ -1,6 +1,6 @@
 import { STUDIO_TEXTS } from "../../src/lib/studio-texts.ts";
 import { caretToEnd, partText } from "../support/amigurumi.ts";
-import { createFromTemplate, expect, stateFile, test } from "./support.ts";
+import { createFromTemplate, expect, openNewDesign, stateFile, test } from "./support.ts";
 
 // Preferencias de la cuenta y cierre de sesión.
 
@@ -124,7 +124,7 @@ test.describe("Cerrar sesión desde el estudio", () => {
     await page.getByRole("button", { name: "Ingresar" }).click();
     await page.waitForURL("**/disenos");
     await expect(page.getByRole("heading", { name: "Mis diseños", level: 1 })).toBeVisible();
-    await page.goto("/disenos/nuevo");
+    await openNewDesign(page);
     await page.getByRole("radio", { name: /Amigurumi/ }).check();
     await page.getByLabel("Nombre del diseño", { exact: true }).fill(`Salida ${Date.now().toString(36)}`);
     await page.getByRole("button", { name: "Crear amigurumi" }).click();

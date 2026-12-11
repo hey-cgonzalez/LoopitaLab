@@ -11,7 +11,7 @@ export default function Page() {
         <h2>1. Quiénes somos</h2>
         <p>
           LoopitaLab es una plataforma para diseñar patrones de crochet y de tejido a palillo, guardar proyectos y seguir su avance. La ofrece [RAZÓN SOCIAL], [RUT], con domicilio en [DOMICILIO].
-          Contacto: [CORREO DE CONTACTO].
+          Contacto: contacto@loopitalab.cl.
         </p>
         <p>Durante la beta el servicio puede cambiar, tener errores o interrumpirse. Al crear una cuenta aceptas estos términos y la <Link href="/privacidad">Política de privacidad</Link>.</p>
       </section>

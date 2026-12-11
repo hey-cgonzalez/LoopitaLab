@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { caretToEnd, partText } from "../support/amigurumi.ts";
 import { genIdaVueltaOps, runOpsDirect, runOpsWithTabs } from "../support/ida-vuelta.ts";
-import { contextAs, createFromTemplate, expect, expectSaved, stateFile, test, waitForStudio } from "./support.ts";
+import { contextAs, createFromTemplate, expect, expectSaved, openNewDesign, stateFile, test, waitForStudio } from "./support.ts";
 
 /*
  * QA de la fase 4 con sesión (T19, `qa-tester`):
@@ -22,7 +22,7 @@ const TEJER = /\/proyectos\/([0-9a-f-]{36})\/tejer$/;
 type Doc = Record<string, unknown> & { id: string; title: string; schemaVersion: number; kind: string; technique: string; origin: { kind: string } };
 
 async function createAmigurumi(page: Page, title: string): Promise<string> {
-  await page.goto("/disenos/nuevo");
+  await openNewDesign(page);
   await page.getByRole("radio", { name: /Amigurumi/ }).check();
   await page.getByLabel("Nombre del diseño", { exact: true }).fill(title);
   await page.getByRole("button", { name: "Crear amigurumi" }).click();
