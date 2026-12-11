@@ -713,3 +713,43 @@ test("estudio amigurumi: Posicionar una oreja tocando la cabeza y girarla (T16)"
   // Sin avisos de "no se pudo".
   await expect(page.getByTestId("position-notice")).toHaveCount(0);
 });
+
+/*
+ * "Posicionar" ampliado en escritorio: la vista ocupa todo el estudio, con el 3D en una mitad y las opciones en la otra.
+ * Las columnas de partes y editor se ocultan sin desmontarse, y al cerrar vuelve la vista de tres columnas.
+ */
+test("estudio amigurumi: Posicionar amplía la vista, con el 3D en una mitad y las opciones en la otra", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/dev/amigurumi?demo=armar");
+  await page.waitForFunction(() => (window as unknown as { __loopitaAmigurumi?: PlaceHook }).__loopitaAmigurumi?.viewer() != null, null, { timeout: 60_000 });
+  const canvas = page.getByTestId("visor-3d-lienzo");
+  await expect(canvas).toHaveAttribute("data-mode", "full");
+  const view = page.locator("[data-column=view]");
+  const before = (await canvas.boundingBox())!;
+
+  await page.getByTestId("position-mode").click();
+  await expect(view).toHaveAttribute("data-expanded", "true");
+  await expect(page.locator("[data-column=editor]")).toBeHidden();
+  await expect(page.locator("[data-column=parts]")).toBeHidden();
+  const layout = (await page.getByTestId("written-layout").boundingBox())!;
+  const model = (await page.getByTestId("view-pane-model").boundingBox())!;
+  const options = (await page.getByTestId("view-pane-options").boundingBox())!;
+  // Dos mitades lado a lado que llenan el ancho del estudio.
+  expect(Math.abs(model.width - options.width)).toBeLessThanOrEqual(2);
+  expect(model.x + model.width).toBeLessThanOrEqual(options.x);
+  expect(model.width + options.width).toBeGreaterThan(layout.width * 0.9);
+  await expect(page.getByTestId("position-panel")).toBeVisible();
+  // El panel queda a la derecha del 3D, no debajo.
+  expect((await page.getByTestId("position-panel").boundingBox())!.x).toBeGreaterThanOrEqual(options.x);
+  // El lienzo crece: más ancho y más alto que en la vista de tres columnas, y cabe en su mitad.
+  await expect.poll(async () => (await canvas.boundingBox())!.height).toBeGreaterThan(before.height);
+  const grown = (await canvas.boundingBox())!;
+  expect(grown.width).toBeGreaterThan(before.width);
+  expect(grown.y + grown.height).toBeLessThanOrEqual(model.y + model.height + 1);
+
+  // Cerrar "Posicionar" devuelve las tres columnas y el alto de siempre.
+  await page.getByTestId("position-mode").click();
+  await expect(view).not.toHaveAttribute("data-expanded", "true");
+  await expect(page.locator("[data-column=editor]")).toBeVisible();
+  await expect.poll(async () => Math.round((await canvas.boundingBox())!.height)).toBe(Math.round(before.height));
+});
