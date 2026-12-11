@@ -7,7 +7,7 @@
  * con ellas se pierden las banderas de subdivisión (Escocia, Gales), un costo aceptado frente a texto invisible.
  *
  * `FORBIDDEN_RANGES` es la única definición: de ella salen el regex de aquí y la clase SQL de la migración
- * 20261211120000 (CHECK `profiles_display_name_sin_controles` y `strip_display_controls`). Una prueba exige que la
+ * 20261211044614 (CHECK `profiles_display_name_sin_controles` y `strip_display_controls`). Una prueba exige que la
  * migración traiga exactamente `sqlForbiddenClass()` y otra que el conjunto siga igual a las categorías Unicode del
  * motor (si una versión nueva de Unicode agrega caracteres de formato, falla y hay que migrar).
  */
