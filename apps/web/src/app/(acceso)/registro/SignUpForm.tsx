@@ -20,7 +20,7 @@ export function SignUpForm() {
     </OAuthButtons>
     <form action={action} className="grid gap-5" noValidate>
       <FormMessage message={state.error} tone="error" />
-      <Field id="name" label="Cómo quieres que te llamemos" autoComplete="given-name" maxLength={80} defaultValue={state.fields?.name} hint="Opcional." />
+      <Field id="name" label="Cómo quieres que te llamemos" autoComplete="given-name" maxLength={80} defaultValue={state.fields?.name} hint="Opcional." error={state.fieldErrors?.name} />
       <Field id="email" label="Correo" type="email" autoComplete="email" required defaultValue={state.fields?.email} error={state.fieldErrors?.email} />
       <Field
         id="password"

@@ -13,8 +13,15 @@ const matches = (path: string, list: string[]) => list.some((p) => path === p ||
  * Refresca la sesión de Supabase en cada solicitud y protege las rutas privadas.
  * Usa getUser(), que valida el token con Supabase Auth (no confía solo en la cookie).
  */
-export async function updateSession(request: NextRequest) {
-  let response = NextResponse.next({ request });
+export async function updateSession(request: NextRequest, requestHeaders: Record<string, string> = {}) {
+  // Cabeceras que siguen hacia la página: las de la solicitud (con las cookies de sesión ya refrescadas, porque
+  // `request.cookies.set` escribe en `request.headers`) más las del proxy, como la CSP con el nonce.
+  const forward = () => {
+    const headers = new Headers(request.headers);
+    for (const [k, v] of Object.entries(requestHeaders)) headers.set(k, v);
+    return NextResponse.next({ request: { headers } });
+  };
+  let response = forward();
   const { url, key } = supabaseEnv();
 
   const supabase = createServerClient(url, key, {
@@ -24,7 +31,7 @@ export async function updateSession(request: NextRequest) {
       },
       setAll(cookiesToSet) {
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
+        response = forward();
         for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
       },
     },

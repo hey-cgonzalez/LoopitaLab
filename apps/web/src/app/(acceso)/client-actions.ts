@@ -6,6 +6,7 @@
 import { safeNext } from "@/lib/env";
 import { EMAIL_RE, PASSWORD_LINK_SENT, authMessage, passwordProblem, type FormState } from "@/lib/auth-messages";
 import { CAPTCHA_MISSING, captchaEnabled, captchaOptions, captchaToken, resetCaptcha } from "@/lib/captcha";
+import { parseDisplayName } from "@/lib/profile/display-name";
 import { createClient } from "@/lib/supabase/client";
 
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
@@ -36,11 +37,13 @@ export async function signIn(_prev: FormState, form: FormData): Promise<FormStat
 }
 
 export async function signUp(_prev: FormState, form: FormData): Promise<FormState> {
-  const name = text(form, "name").slice(0, 80);
+  const parsedName = parseDisplayName(form.get("name"));
+  const name = parsedName.ok ? (parsedName.value ?? "") : text(form, "name").slice(0, 80);
   const email = text(form, "email").toLowerCase();
   const password = String(form.get("password") ?? "");
   const fields = { name, email };
   const fieldErrors: Record<string, string> = {};
+  if (!parsedName.ok) fieldErrors.name = parsedName.error;
   if (!EMAIL_RE.test(email)) fieldErrors.email = INVALID_EMAIL;
   const weak = passwordProblem(password);
   if (weak) fieldErrors.password = weak;

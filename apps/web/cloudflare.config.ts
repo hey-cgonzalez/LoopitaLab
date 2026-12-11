@@ -47,11 +47,15 @@ if (production) {
   }
 }
 
-// Métricas de CPU y errores sin query strings en los registros (política de logs, P5.4).
+// Política de logs del Worker (P5.4, docs/seguridad.md): solo los `console.*` de la aplicación, que nunca llevan
+// cuerpos, correos, tokens ni identificadores de usuaria (códigos de error y nombres de operación). Los registros de
+// invocación (uno por solicitud, con metadatos de la solicitud) quedan apagados: no se pudo confirmar qué cabeceras
+// guardan. Las métricas (solicitudes, errores, CPU) no dependen de los logs. Retención de Workers Logs en Workers
+// Paid: 7 días. `redactQueryString` sigue por si un log de la aplicación llegara a incluir una URL.
 const observability = {
   enabled: true,
   redactQueryString: true,
-  logs: { invocationLogs: true },
+  logs: { invocationLogs: false },
 };
 
 // Cloudflare sirve `/_next/static/*` sin pasar por el Worker; el resto pasa por vinext.
