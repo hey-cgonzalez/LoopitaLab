@@ -1,6 +1,7 @@
 "use server";
 
 import { isPatternDialect, type PatternDialect } from "@/lib/profile/dialect";
+import { parseDisplayName } from "@/lib/profile/display-name";
 import { isMissingColumn } from "@/lib/session";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -22,7 +23,9 @@ function parseMirror(v: FormDataEntryValue | null): boolean | null {
 }
 
 export async function updateProfile(_prev: ProfileFormState, form: FormData): Promise<ProfileFormState> {
-  const display_name = String(form.get("display_name") ?? "").trim().slice(0, 80) || null;
+  const name = parseDisplayName(form.get("display_name"));
+  if (!name.ok) return { error: name.error };
+  const display_name = name.value;
   const values: Record<string, string> = {};
   for (const [key, options] of Object.entries(ALLOWED)) {
     const v = String(form.get(key) ?? "");

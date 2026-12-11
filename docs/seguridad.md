@@ -206,7 +206,7 @@ Revisión de `revisor-seguridad`. Sin hallazgos críticos ni altos; `pnpm audit`
 - [ ] Verificar la purga programada (`cron.job`, `loopitalab-purga-diaria`).
 - [ ] Comprobaciones en la base real: `session_id`, `amr` y token tras el bloqueo.
 - [ ] Repetir `10_rls_check.sql` en el proyecto real sin dejar datos (transacción con rollback o una rama).
-- [ ] Política de logs del Worker: sin cuerpos ni query strings, con la retención declarada.
+- [x] Política de logs del Worker: sin cuerpos ni query strings, con la retención declarada (2026-12-11, rama `p3/endurecimiento`). Registros de invocación apagados (`invocationLogs: false`), porque no se pudo confirmar qué cabeceras guardan; `redactQueryString` activo; retención de Workers Logs en Workers Paid: 7 días, declarada en `/privacidad`. Quedan dos fuentes: los `console.*` de la aplicación (nombres de operación, `error.code` y `error.message` de Supabase, sin cuerpos, correos, tokens ni identificadores de usuaria, revisado por `revisor-seguridad` el 2026-12-11) y los errores no capturados que Next o vinext escriben con su stack, cuyo contenido no controla la aplicación (por eso `/privacidad` habla de "detalles técnicos de la solicitud"). Pendiente: confirmar en el panel de Cloudflare, después del despliegue, que los registros de invocación quedaron apagados; y, opcional, registrar solo `error.code` donde hoy va `error.message`. Ver `apps/web/cloudflare.config.ts`.
 
 ## Riesgos aceptados
 
@@ -248,7 +248,7 @@ Revisión de `revisor-seguridad`. Sin hallazgos críticos ni altos; `pnpm audit`
 | Publicar patrones | Fase 7, antes de ofrecer la opción | Ya existen la denuncia (`pattern_reports`, `ReportPatternForm`) y los términos en borrador. Falta montar el formulario en la vista pública, una interfaz de moderación (hoy se revisa en el editor de tablas con `status = 'open'`) y la revisión legal |
 | Aviso de derechos al subir imágenes | Fase 5, con la interfaz de subida | Confirmación obligatoria en el formulario de subida |
 | Ley 21.719 (protección de datos, Chile) | Antes de cualquier beta con personas externas | Ya existen exportar y eliminar la cuenta, y `/privacidad` y `/terminos` en borrador. Falta completar los marcadores ([RAZÓN SOCIAL], [RUT], plazos, bases de licitud) y la revisión legal. Según Diario Constitucional (junio de 2026), entra en vigencia el 1 de diciembre de 2026; no se pudo confirmar una posible postergación a 2027. Mientras tanto rige la Ley 19.628. Si hay usuarias en la UE, también aplica el RGPD |
-| CSP completa | Antes del lanzamiento | Con `object-src 'none'` y `base-uri 'self'` (ver `docs/despliegue-publico.md`, P3.1). Debe permitir `https://challenges.cloudflare.com` en `script-src` y `frame-src` para Turnstile |
+| ~~CSP completa~~ **Hecha (2026-12-11, P3.1)** | Antes del lanzamiento | `contentSecurityPolicy` en `apps/web/src/lib/security-headers.ts`, puesta por `proxy.ts` en cada página con un nonce nuevo: `script-src 'self' 'nonce-…' 'strict-dynamic'` más Turnstile, `style-src 'self' 'unsafe-inline'` (atributos `style` de React), `connect-src` e `img-src` con el origen de Supabase, `frame-src` solo Turnstile, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`. Las páginas se renderizan por solicitud (`connection()` en el layout). E2E `apps/web/e2e/csp.spec.ts`: nonce en cada script del HTML, nonce distinto por solicitud y cero eventos `securitypolicyviolation`. Mitiga BAJO-2 y el riesgo de `pendingText` (un script inyectado sin nonce no corre) |
 
 ### Revisión final de la fase 4 (T20, 2026-11-16)
 
@@ -390,8 +390,8 @@ Revisión de `revisor-seguridad` sobre la rama `fase-4/grupo-e` (grupos A a D). 
 - [ ] **`10_rls_check.sql` repetido en el proyecto real**, sin dejar datos y con la aserción de T20-I1.
 - [ ] **Revisión legal** de `/privacidad` y `/terminos`, con `pendingText` (T20-B7): Ley 19.628, Ley 21.719 desde el 2026-12-01 y RGPD si hay usuarias en la UE. Pendiente de revisión legal: no lo puedo confirmar.
 - [ ] Lo que sigue abierto de las fases 2 y 3 ("Falta antes de la beta" de T17 y ALTO-1 de T15).
-- [ ] **T20-I4**: rechazar controles y marcas bidireccionales en `display_name` antes de publicar (fase 7).
+- [x] **T20-I4** (T10b, 2026-12-11): `parseDisplayName` rechaza `\p{Cc}`, `\p{Cf}` (salvo ZWNJ y ZWJ), `\p{Zl}` y `\p{Zp}` en el perfil y en el registro; CHECK `profiles_display_name_sin_controles` y `handle_new_user` que sanea, con la clase SQL generada desde `FORBIDDEN_RANGES` y pruebas de paridad (migración `20261211120000_display_name_sin_controles.sql`, casos en `10_rls_check.sql`). `strip_display_controls` sin `execute` para `anon` y `authenticated`. Costo aceptado: se pierden las banderas de subdivisión (etiquetas U+E0020–E007F).
 - [ ] **T20-I6**: `minimumReleaseAge` y Dependabot.
-- [ ] Antes de la fase 5 o la 7: T20-A1 y T20-M1 ya están corregidos; falta T20-I4.
+- [x] Antes de la fase 5 o la 7: T20-A1, T20-M1 y T20-I4 corregidos.
 
 Los informativos T20-I2 (repetir el check en el proyecto real, ya incluido arriba), T20-I3 (documentar TOCTOU en `validate.ts`) y T20-I5 (prueba inestable de `viewer-3d`, relacionada con BUG-QA4-5, corregido en `ffe3ba3`) no se verificaron uno por uno en este cierre.

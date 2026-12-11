@@ -14,7 +14,12 @@ export default async function Home() {
         <KnitFabric rows={34} cols={48} className="absolute inset-0 -z-10 h-full w-full" />
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 py-5 lg:py-6">
           <div className="flex items-center justify-between gap-4">
-            <span className="font-display text-2xl font-bold tracking-tight">LoopitaLab</span>
+            <span className="flex items-center gap-2.5">
+              <span className="font-display text-2xl font-bold tracking-tight">LoopitaLab</span>
+              <span className="rounded-full border-2 border-mostaza px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-mostaza" data-testid="beta-badge">
+                Beta
+              </span>
+            </span>
             <Link href={user ? "/proyectos" : "/ingresar"} className="rounded-full bg-white/10 px-4 py-2 font-bold backdrop-blur hover:bg-white/20">
               {user ? "Mis proyectos" : "Ingresar"}
             </Link>
@@ -48,7 +53,10 @@ export default async function Home() {
           <h2 className="font-display text-xl font-bold">Tus proyectos</h2>
           <p className="mt-1 text-tinta-suave">Guarda dónde quedaste y retoma desde el celular o el computador.</p>
         </div>
-        <p className="text-sm text-tinta-suave sm:col-span-3">Estamos construyendo los estudios de diseño. Por ahora puedes crear tu cuenta y tus proyectos.</p>
+        <p className="text-sm text-tinta-suave sm:col-span-3" data-testid="beta-note">
+          LoopitaLab está en beta: los estudios de colorwork y amigurumi ya funcionan, y vamos sumando cosas con lo que nos cuentan
+          las tejedoras. Las vistas previas son aproximadas: teje siempre una muestra para comprobar la tensión y las medidas.
+        </p>
       </section>
     </div>
   );

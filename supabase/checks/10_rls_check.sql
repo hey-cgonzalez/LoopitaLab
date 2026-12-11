@@ -1899,7 +1899,43 @@ do $$ begin
   exception when insufficient_privilege then null; end;
   raise notice 'ok - T20-B8: actualizar terminology falla con insufficient_privilege';
 end $$;
+-- T20-I4 / T10b: display_name sin caracteres de control ni marcas bidireccionales. El registro sanea (no falla) y la
+-- actualización con la sesión propia choca con el CHECK.
 reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('83838383-8383-4383-8383-838383838383', 'bidi@example.test', jsonb_build_object('display_name', E'  Ana‮gnp.exe\u0007  ')),
+  ('84848484-8484-4484-8484-848484848484', 'solo-bidi@example.test', jsonb_build_object('display_name', E'‮⁦'));
+do $$ begin
+  assert (select display_name from public.profiles where id = '83838383-8383-4383-8383-838383838383') = 'Anagnp.exe',
+    'el registro quita los controles y las marcas bidi del nombre';
+  assert (select display_name from public.profiles where id = '84848484-8484-4484-8484-848484848484') is null,
+    'un nombre hecho solo de marcas bidi queda vacío (null)';
+  raise notice 'ok - T10b: el registro sanea display_name';
+end $$;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '83838383-8383-4383-8383-838383838383', true);
+do $$ declare bad text; begin
+  foreach bad in array array[E'a\u0001b', E'a\u001Fb', E'a\u007Fb', E'a\u0085b', E'a؜b', E'a‎b', E'a‏b',
+                             E'a‪b', E'a‮b', E'a⁦b', E'a⁩b', E'a\nb', E'a\tb',
+                             E'a­b', E'a​b', E'a b', E'a b', E'a⁠b', E'a﻿b',
+                             E'a\U000E0001b', E'a\U000E0041b'] loop
+    begin
+      update public.profiles set display_name = bad where id = '83838383-8383-4383-8383-838383838383';
+      raise exception 'FALLO: display_name con U+% debe ser check_violation', to_hex(ascii(substr(bad, 2, 1)));
+    exception when check_violation then null; end;
+  end loop;
+  update public.profiles set display_name = E'Tejedora \U0001F469\u200D\U0001F467' where id = '83838383-8383-4383-8383-838383838383';
+  update public.profiles set display_name = 'Ana María Ñúñez 🧶' where id = '83838383-8383-4383-8383-838383838383';
+  assert (select display_name from public.profiles where id = '83838383-8383-4383-8383-838383838383') = 'Ana María Ñúñez 🧶',
+    'un nombre con tildes, eñe y emoji se acepta';
+  raise notice 'ok - T10b: el CHECK rechaza controles y caracteres de formato, y acepta nombres normales y emoji con ZWJ';
+end $$;
+reset role;
+do $$ begin
+  assert not has_function_privilege('anon', 'public.strip_display_controls(text)', 'execute'), 'anon no ejecuta strip_display_controls';
+  assert not has_function_privilege('authenticated', 'public.strip_display_controls(text)', 'execute'), 'authenticated no ejecuta strip_display_controls';
+  raise notice 'ok - T10b: strip_display_controls no se expone por la API';
+end $$;
 
 rollback;
 
