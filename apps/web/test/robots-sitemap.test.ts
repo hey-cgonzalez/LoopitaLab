@@ -7,12 +7,12 @@ import { siteUrl } from "@/lib/site";
 afterEach(() => vi.unstubAllEnvs());
 
 describe("siteUrl", () => {
-  it("usa el origen de NEXT_PUBLIC_SITE_URL y cae en localhost si falta o no es http(s)", () => {
+  it("usa el origen de NEXT_PUBLIC_SITE_URL y cae en el dominio canónico si falta o no es http(s)", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://loopitalab.cl/");
     expect(siteUrl()).toBe("https://loopitalab.cl");
     for (const bad of ["", "javascript:alert(1)", "no es url"]) {
       vi.stubEnv("NEXT_PUBLIC_SITE_URL", bad);
-      expect(siteUrl()).toBe("http://localhost:3000");
+      expect(siteUrl()).toBe("https://loopitalab.cl");
     }
   });
 });

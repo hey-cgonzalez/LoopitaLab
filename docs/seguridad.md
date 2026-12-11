@@ -390,7 +390,7 @@ Revisión de `revisor-seguridad` sobre la rama `fase-4/grupo-e` (grupos A a D). 
 - [ ] **`10_rls_check.sql` repetido en el proyecto real**, sin dejar datos y con la aserción de T20-I1.
 - [ ] **Revisión legal** de `/privacidad` y `/terminos`, con `pendingText` (T20-B7): Ley 19.628, Ley 21.719 desde el 2026-12-01 y RGPD si hay usuarias en la UE. Pendiente de revisión legal: no lo puedo confirmar.
 - [ ] Lo que sigue abierto de las fases 2 y 3 ("Falta antes de la beta" de T17 y ALTO-1 de T15).
-- [x] **T20-I4** (T10b, 2026-12-11): `parseDisplayName` rechaza `\p{Cc}`, `\p{Cf}` (salvo ZWNJ y ZWJ), `\p{Zl}` y `\p{Zp}` en el perfil y en el registro; CHECK `profiles_display_name_sin_controles` y `handle_new_user` que sanea, con la clase SQL generada desde `FORBIDDEN_RANGES` y pruebas de paridad (migración `20261211120000_display_name_sin_controles.sql`, casos en `10_rls_check.sql`). `strip_display_controls` sin `execute` para `anon` y `authenticated`. Costo aceptado: se pierden las banderas de subdivisión (etiquetas U+E0020–E007F).
+- [x] **T20-I4** (T10b, 2026-12-11): `parseDisplayName` rechaza `\p{Cc}`, `\p{Cf}` (salvo ZWNJ y ZWJ), `\p{Zl}` y `\p{Zp}` en el perfil y en el registro; CHECK `profiles_display_name_sin_controles` y `handle_new_user` que sanea, con la clase SQL generada desde `FORBIDDEN_RANGES` y pruebas de paridad (migración `20261211044614_display_name_sin_controles.sql`, casos en `10_rls_check.sql`). `strip_display_controls` sin `execute` para `anon` y `authenticated`. Costo aceptado: se pierden las banderas de subdivisión (etiquetas U+E0020–E007F).
 - [ ] **T20-I6**: `minimumReleaseAge` y Dependabot.
 - [x] Antes de la fase 5 o la 7: T20-A1, T20-M1 y T20-I4 corregidos.
 
