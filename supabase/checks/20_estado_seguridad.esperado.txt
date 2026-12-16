@@ -138,6 +138,7 @@ rls|project_progress|activa=t|forzada=f
 rls|projects|activa=t|forzada=f
 rls|rate_events|activa=t|forzada=f
 rls|reauth_intents|activa=t|forzada=f
+rls|storage.objects|activa=t
 rls|uploads|activa=t|forzada=f
 rls|user_yarns|activa=t|forzada=f
 rls|yarn_weights|activa=t|forzada=f

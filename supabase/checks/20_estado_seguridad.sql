@@ -6,12 +6,14 @@
 -- permiso, el cuerpo de una función), o si una migración no se aplicó igual, la comparación falla.
 --
 -- Solo lee: se puede correr contra el proyecto real (como `postgres`).
---   psql "$DATABASE_URL" -At -f supabase/checks/20_estado_seguridad.sql
+--   psql "$DATABASE_URL" -qAt -f supabase/checks/20_estado_seguridad.sql
 --
--- Alcance: objetos de la aplicación (esquema public, triggers sobre auth.users, políticas de storage.objects y
--- el bucket de subidas). Los permisos se miran para anon, authenticated y PUBLIC: lo que puede tocar quien llama
+-- Alcance: objetos de la aplicación (esquema public, triggers sobre auth.users, políticas y RLS de storage.objects,
+-- el bucket de subidas y cualquier bucket público). Los permisos se miran para anon, authenticated y PUBLIC: lo que puede tocar quien llama
 -- a la API. No cubre service_role ni los objetos internos de Supabase, que difieren entre el proyecto real y los
 -- stubs de la CI. La tarea programada (pg_cron) se revisa aparte: los stubs no tienen pg_cron.
+
+set search_path = "$user", public;
 
 with
 roles(r) as (values ('anon'), ('authenticated')),
@@ -72,6 +74,9 @@ lineas(l) as (
   union all
   -- El bucket de subidas.
   select format('bucket|%s|publico=%s|limite=%s|tipos=%s', id, public, file_size_limit, array_to_string(allowed_mime_types, ','))
-  from storage.buckets where id = 'uploads'
+  from storage.buckets where id = 'uploads' or public
+  union all
+  -- RLS de storage.objects.
+  select format('rls|storage.objects|activa=%s', relrowsecurity) from pg_class where oid = 'storage.objects'::regclass
 )
 select string_agg(l, E'\n' order by l collate "C") from lineas;
