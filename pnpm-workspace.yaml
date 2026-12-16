@@ -1,3 +1,8 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+# T20-I6: no instalar versiones publicadas hace menos de 3 días (en minutos). La mayoría de los paquetes
+# maliciosos se detectan y retiran antes. Rige al resolver versiones nuevas (pnpm add, pnpm update); la CI
+# instala con --frozen-lockfile, que no resuelve nada.
+minimumReleaseAge: 4320
