@@ -76,13 +76,32 @@ url = "https://login.microsoftonline.com/consumers"
 # cuenta de la app en Entra.
 # url = "https://login.microsoftonline.com/common"
 
-# Avisos por correo de seguridad (F2-M7 y vinculación de proveedores). Comentados porque no se
-# pudo verificar el formato contra la versión de la CLI instalada; activarlos en el panel
-# (Authentication > Emails > Security notifications) y, si `supabase start` los acepta,
-# descomentar aquí para que queden fijados.
-# [auth.email.notification.password_changed]
-# enabled = true
-# [auth.email.notification.identity_linked]
-# enabled = true
-# [auth.email.notification.identity_unlinked]
-# enabled = true
+# Plantillas en español (supabase/templates). En el proyecto real se pegan a mano en
+# Authentication > Emails: este archivo solo rige en local (no se usa `supabase config push`).
+[auth.email.template.confirmation]
+subject = "Confirma tu correo en LoopitaLab"
+content_path = "./supabase/templates/confirmation.html"
+[auth.email.template.recovery]
+subject = "Crea una contraseña nueva en LoopitaLab"
+content_path = "./supabase/templates/recovery.html"
+[auth.email.template.email_change]
+subject = "Confirma tu nuevo correo en LoopitaLab"
+content_path = "./supabase/templates/email_change.html"
+
+# Avisos de seguridad (F2-M7 y vinculación de proveedores, ALTO-1). No dependen del plan Pro.
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Tu contraseña de LoopitaLab cambió"
+content_path = "./supabase/templates/password_changed_notification.html"
+[auth.email.notification.identity_linked]
+enabled = true
+subject = "Se agregó una forma de entrar a LoopitaLab"
+content_path = "./supabase/templates/identity_linked_notification.html"
+[auth.email.notification.identity_unlinked]
+enabled = true
+subject = "Se quitó una forma de entrar a LoopitaLab"
+content_path = "./supabase/templates/identity_unlinked_notification.html"
+[auth.email.notification.email_changed]
+enabled = true
+subject = "Tu correo de LoopitaLab cambió"
+content_path = "./supabase/templates/email_changed_notification.html"

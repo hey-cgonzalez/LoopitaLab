@@ -70,7 +70,8 @@ jobs:
     runs-on: ubuntu-26.04
     services:
       postgres:
-        image: postgres:16
+        # La misma versión mayor que el proyecto real (17): el estado de seguridad se compara texto a texto.
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: loopita
@@ -91,6 +92,10 @@ jobs:
           done
       - name: Verificar aislamiento entre usuarias
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/checks/10_rls_check.sql
+      - name: Comparar el estado de seguridad con el del proyecto real
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -At -f supabase/checks/20_estado_seguridad.sql > /tmp/estado.txt
+          diff -u supabase/checks/20_estado_seguridad.esperado.txt /tmp/estado.txt
 
   web:
     name: Web (tipos y build)

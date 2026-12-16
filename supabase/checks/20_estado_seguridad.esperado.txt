@@ -1,0 +1,185 @@
+bucket|uploads|publico=f|limite=10485760|tipos=image/jpeg,image/png,image/webp
+check|ai_jobs|ai_jobs_kind_check|6482857c99704e5e2823c7f234c18711
+check|ai_jobs|ai_jobs_status_check|6a5248e4c3195bd62d682852a5399132
+check|fibers|fibers_brillo_check|1294dca1149161c2e3ad8d9d9f172d9f
+check|fibers|fibers_calidez_check|d7fb08276fb8019aba61118eb9471a8f
+check|fibers|fibers_definicion_check|1e2fed083c80614b7e157cb42b3a050e
+check|fibers|fibers_elasticidad_check|32f31980907e674df5c3a1d6cb6caa6c
+check|fibers|fibers_halo_check|14e08bb87c00230cacfcf4775fc7c9b8
+check|operation_locks|operation_locks_operation_check|0c88a21d10e66a2549cd612b7f3cf1a0
+check|palette_colors|palette_colors_hex_check|ad92ff68d8f436b5684d0f41248447e7
+check|palette_colors|palette_colors_tono_check|101e5d1d304f00944efe317627438041
+check|pattern_reports|pattern_reports_details_check|ef38b446abc5500d1daedef6a40242eb
+check|pattern_reports|pattern_reports_pattern_sha256_check|79c4b7696abcd7454663f930f5c84e9f
+check|pattern_reports|pattern_reports_reason_check|b106b7327ae3d874aba5213ff6a2616e
+check|pattern_reports|pattern_reports_status_check|b4bf1c2408cdc4b992a99879d1746deb
+check|pattern_versions|pattern_versions_label_check|abc6b5e5afd1839e77b9567c17a7c5c0
+check|pattern_versions|pattern_versions_version_check|3e5843bf80ef107834bb748fbe091642
+check|patterns|patterns_document_consistent|fb20063996cb6466f3c9bbed0e18328d
+check|patterns|patterns_document_size|a346182cbc969061577473bf5ee43816
+check|patterns|patterns_document_text_size|221c8db907cc38852c7432105b4476ee
+check|patterns|patterns_kind_check|c55335f75cc5447d471a70eda62ec9aa
+check|patterns|patterns_origin_check|a16807c94587363fd3b6b1a0eb706266
+check|patterns|patterns_shared_without_private_notes|e56e778626a05cfae939389ef71aa962
+check|patterns|patterns_technique_check|e05fcc6f0343983b987cd33e98b67db2
+check|patterns|patterns_title_check|de5df891cc6c8516b39b9516cbb1db35
+check|patterns|patterns_visibility_check|1fdea79a01d58eb38374508446859e66
+check|profiles|profiles_display_name_check|c09dc4a6f1adee756e1814a94e3faafb
+check|profiles|profiles_display_name_sin_controles|a31234f5405b5b19cea02a52bf5a94a0
+check|profiles|profiles_dominant_hand_check|c4b2e18404bb2996cf86fa88c26c09c9
+check|profiles|profiles_pattern_dialect_check|00ec03b258adf34950a6973c0667ef00
+check|profiles|profiles_terminology_check|a49c4374d4ef775cc7e7a182015d141d
+check|profiles|profiles_units_check|f1463ed97f4ae9ee4628d83421a7b4d0
+check|project_notes|project_notes_body_check|6684a8c67c40e06613e8dd47d9306904
+check|project_progress|project_progress_device_check|a9464975306cb8eee44df4164c866a5e
+check|project_progress|project_progress_part_id_len|36277a7ae05b5171a0977c1d6ef219a7
+check|project_progress|project_progress_round_number_check|0804b19aed660707aff7414e6c1d6082
+check|project_progress|project_progress_round_number_max|af926cc08ea17201d4e4e271e2a4b2e5
+check|project_progress|project_progress_stitch_index_check|b1ef15398d920170cf3ad36e0c9a63c6
+check|project_progress|project_progress_stitch_index_max|2f5ba659d7e3df30faa80baf2bd198da
+check|projects|projects_status_check|9e7cf832b0745a98448d18762cbe670c
+check|projects|projects_title_check|de5df891cc6c8516b39b9516cbb1db35
+check|rate_events|rate_events_kind_check|6e66ee1505d1905ef11e3e5aafdb1f6f
+check|reauth_intents|reauth_intents_action_check|6db1703037bff7d922d944104effe48d
+check|uploads|uploads_mime_type_check|d8d93ba0638837d63dd7c3161948a734
+check|uploads|uploads_path_in_owner_folder|2667abbcf9afc86bb2f4dcd742a5807c
+check|uploads|uploads_size_bytes_check|d9d3873500b7529a1e0076916e6ea643
+check|user_yarns|user_yarns_color_hex_check|4ba1116400c9ef8b6481e72023326b85
+check|user_yarns|user_yarns_composition_check|f72daddd05df27e710b4d92977e525ee
+check|user_yarns|user_yarns_note_check|08ee655c66ee0500e3f673ddb79978d3
+check|yarn_weights|yarn_weights_cat_check|4b72cbef891152dde0fc7a552eb72f89
+columna|pattern_reports|authenticated|INSERT|details,pattern_id,reason,reporter_id
+columna|pattern_reports|authenticated|SELECT|created_at,details,id,pattern_id,pattern_title,reason,reporter_id,status
+columna|patterns|authenticated|INSERT|document,id,kind,origin,owner_id,schema_version,technique,title
+columna|patterns|authenticated|UPDATE|document,kind,origin,schema_version,technique,title
+columna|profiles|authenticated|UPDATE|display_name,dominant_hand,mirror_knitting,pattern_dialect,units
+columna|project_notes|authenticated|UPDATE|body
+columna|project_progress|authenticated|INSERT|part_id,project_id,round_number,stitch_index
+columna|project_progress|authenticated|UPDATE|part_id,round_number,stitch_index
+columna|projects|authenticated|INSERT|id,owner_id,status,title
+columna|projects|authenticated|UPDATE|status,title
+columna|user_yarns|authenticated|UPDATE|color_hex,composition,note,palette_id,weight
+esquema|public|anon|usage=t|create=f
+esquema|public|authenticated|usage=t|create=f
+funcion|begin_operation(p_owner uuid, p_operation text)|definer=f|config=search_path=""|cuerpo=077ac1c2a9a10171dc0093a72c5384d8|anon=f|authenticated=f
+funcion|begin_reauth(p_owner uuid, p_session uuid, p_action text)|definer=f|config=search_path=""|cuerpo=a52f2d8e5cb88e1916e2c66545b957ad|anon=f|authenticated=f
+funcion|composition_is_valid(c jsonb)|definer=f|config=search_path=""|cuerpo=73781d6b548abb5162be5c02874929cb|anon=t|authenticated=t
+funcion|consume_reauth(p_owner uuid, p_nonce uuid, p_action text, p_session uuid, p_auth_time timestamp with time zone)|definer=f|config=search_path=""|cuerpo=81d0917dd96d575a216e2ea61111de0b|anon=f|authenticated=f
+funcion|end_operation(p_owner uuid, p_operation text, p_token uuid)|definer=f|config=search_path=""|cuerpo=0e778edc92fa1e88a4648992fcc6ef62|anon=f|authenticated=f
+funcion|get_shared_pattern(p_pattern_id uuid)|definer=t|config=search_path=""|cuerpo=0113143b6cab854af7d24be121ca1e4a|anon=t|authenticated=t
+funcion|handle_new_user()|definer=t|config=search_path=""|cuerpo=8f39903636756236c95cc978fbfc1803|anon=f|authenticated=f
+funcion|list_public_patterns(p_limit integer, p_offset integer)|definer=t|config=search_path=""|cuerpo=326da8f0c8dc5d63267f9c66bed805bf|anon=t|authenticated=t
+funcion|pattern_is_reportable(p_pattern_id uuid)|definer=t|config=search_path=""|cuerpo=02b42f90b588c4571fc454bc99315e44|anon=f|authenticated=t
+funcion|pattern_is_usable(p_pattern_id uuid)|definer=t|config=search_path=""|cuerpo=f95b70bc266ce298d70c0fd6191be0cb|anon=f|authenticated=t
+funcion|pattern_reports_on_close()|definer=f|config=search_path=""|cuerpo=027ce3b19ca2d541d8d2d7f20b95482f|anon=f|authenticated=f
+funcion|pattern_reports_quota()|definer=f|config=search_path=""|cuerpo=ae11c7d07b6d8456ccbc1690e070ec92|anon=f|authenticated=f
+funcion|pattern_reports_snapshot()|definer=t|config=search_path=""|cuerpo=21095393db2a9c158baf7cc9a34fda93|anon=f|authenticated=f
+funcion|pattern_versions_immutable()|definer=f|config=search_path=""|cuerpo=aa5f5c136def5a517d27e341a4354050|anon=f|authenticated=f
+funcion|pattern_versions_quota()|definer=f|config=search_path=""|cuerpo=ea92b23a651736ae638b34135dba7c6c|anon=f|authenticated=f
+funcion|patterns_guard_origin()|definer=f|config=search_path=""|cuerpo=802b2b4498b6711c14b34347075abb3a|anon=f|authenticated=f
+funcion|patterns_quota()|definer=f|config=search_path=""|cuerpo=57e01728595495e930598af7da476f3e|anon=f|authenticated=f
+funcion|pin_current_version(p_pattern_id uuid, p_document jsonb)|definer=t|config=search_path=""|cuerpo=b52c39df4d20d48e9096380dbb09bf99|anon=f|authenticated=f
+funcion|project_notes_quota()|definer=f|config=search_path=""|cuerpo=fa0ab6ccaa71faa7b48034e5da478bdf|anon=f|authenticated=f
+funcion|projects_check_pattern()|definer=f|config=search_path=""|cuerpo=dba224f9667aa58a5cd05b4d3abc89c1|anon=f|authenticated=f
+funcion|projects_quota()|definer=f|config=search_path=""|cuerpo=b91fbd5d8ab0bd0006af1f8a1ef7129e|anon=f|authenticated=f
+funcion|purge_expired_data()|definer=t|config=search_path=""|cuerpo=3031d0f3c0b79aaf504d3c9448bed329|anon=f|authenticated=f
+funcion|renew_operation(p_owner uuid, p_operation text, p_token uuid)|definer=f|config=search_path=""|cuerpo=cb088cb336e1d142fb4934cfcbda845c|anon=f|authenticated=f
+funcion|repin_project(p_owner_id uuid, p_project_id uuid, p_expected_updated_at timestamp with time zone, p_expected_progress_updated_at timestamp with time zone, p_round_number integer, p_stitch_index integer)|definer=t|config=search_path=""|cuerpo=0e119a4f599b034c3bb89b8e05f84f3b|anon=f|authenticated=f
+funcion|set_updated_at()|definer=f|config=search_path=""|cuerpo=1c4318bee4240d4113d86fad7eb15623|anon=f|authenticated=f
+funcion|snapshot_pattern(p_pattern_id uuid, p_label text)|definer=t|config=search_path=""|cuerpo=80e6b5d85504759618576dc6055b783c|anon=f|authenticated=t
+funcion|start_chart_project(p_owner_id uuid, p_pattern_id uuid, p_expected_updated_at timestamp with time zone, p_title text)|definer=t|config=search_path=""|cuerpo=39181d5a662bde09d5b4a5f6805c1636|anon=f|authenticated=f
+funcion|strip_display_controls(value text)|definer=f|config=search_path=""|cuerpo=bb3e688003f19b76158f2056fd2d9641|anon=f|authenticated=f
+funcion|uploads_log_stored()|definer=f|config=search_path=""|cuerpo=ca0d2d8e9820e8145972919dac151a4f|anon=f|authenticated=f
+funcion|uploads_quota()|definer=f|config=search_path=""|cuerpo=09cedd8a1ec9a487d7d513be3d4fecaf|anon=f|authenticated=f
+funcion|user_has_password(p_user uuid)|definer=t|config=search_path=""|cuerpo=ba90d4ae972e487b0a793d7acac9fc58|anon=f|authenticated=f
+funcion|user_yarns_quota()|definer=f|config=search_path=""|cuerpo=0c7eb8199a4c7cfd17d8deaac0250b7d|anon=f|authenticated=f
+politica|public.ai_jobs|ia: leer propios|SELECT|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.fibers|referencia: lectura|SELECT|PERMISSIVE|anon,authenticated|using=true|check=-
+politica|public.palette_colors|referencia: lectura|SELECT|PERMISSIVE|anon,authenticated|using=true|check=-
+politica|public.pattern_reports|denuncias: crear sobre patrones compartidos ajenos|INSERT|PERMISSIVE|authenticated|using=-|check=((reporter_id = ( SELECT auth.uid() AS uid)) AND pattern_is_reportable(pattern_id))
+politica|public.pattern_reports|denuncias: leer las propias|SELECT|PERMISSIVE|authenticated|using=(reporter_id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.pattern_versions|versiones: leer propias|SELECT|PERMISSIVE|authenticated|using=(EXISTS ( SELECT 1
+   FROM patterns p
+  WHERE ((p.id = pattern_versions.pattern_id) AND (p.owner_id = ( SELECT auth.uid() AS uid)))))|check=-
+politica|public.patterns|patrones: borrar propios|DELETE|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.patterns|patrones: crear propios|INSERT|PERMISSIVE|authenticated|using=-|check=(owner_id = ( SELECT auth.uid() AS uid))
+politica|public.patterns|patrones: editar propios|UPDATE|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=(owner_id = ( SELECT auth.uid() AS uid))
+politica|public.patterns|patrones: leer propios|SELECT|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.profiles|perfil: editar el propio|UPDATE|PERMISSIVE|authenticated|using=(id = ( SELECT auth.uid() AS uid))|check=(id = ( SELECT auth.uid() AS uid))
+politica|public.profiles|perfil: leer el propio|SELECT|PERMISSIVE|authenticated|using=(id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.project_notes|notas: todo en proyectos propios|ALL|PERMISSIVE|authenticated|using=(EXISTS ( SELECT 1
+   FROM projects pr
+  WHERE ((pr.id = project_notes.project_id) AND (pr.owner_id = ( SELECT auth.uid() AS uid)))))|check=(EXISTS ( SELECT 1
+   FROM projects pr
+  WHERE ((pr.id = project_notes.project_id) AND (pr.owner_id = ( SELECT auth.uid() AS uid)))))
+politica|public.project_progress|avance: todo en proyectos propios|ALL|PERMISSIVE|authenticated|using=(EXISTS ( SELECT 1
+   FROM projects pr
+  WHERE ((pr.id = project_progress.project_id) AND (pr.owner_id = ( SELECT auth.uid() AS uid)))))|check=(EXISTS ( SELECT 1
+   FROM projects pr
+  WHERE ((pr.id = project_progress.project_id) AND (pr.owner_id = ( SELECT auth.uid() AS uid)))))
+politica|public.projects|proyectos: borrar propios|DELETE|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.projects|proyectos: crear propios|INSERT|PERMISSIVE|authenticated|using=-|check=(owner_id = ( SELECT auth.uid() AS uid))
+politica|public.projects|proyectos: editar propios|UPDATE|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=(owner_id = ( SELECT auth.uid() AS uid))
+politica|public.projects|proyectos: leer propios|SELECT|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.uploads|subidas: leer propias|SELECT|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=-
+politica|public.user_yarns|lanas: todo en las propias|ALL|PERMISSIVE|authenticated|using=(owner_id = ( SELECT auth.uid() AS uid))|check=(owner_id = ( SELECT auth.uid() AS uid))
+politica|public.yarn_weights|referencia: lectura|SELECT|PERMISSIVE|anon,authenticated|using=true|check=-
+politica|storage.objects|subidas: leer en carpeta propia|SELECT|PERMISSIVE|authenticated|using=((bucket_id = 'uploads'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))|check=-
+rls|ai_jobs|activa=t|forzada=f
+rls|fibers|activa=t|forzada=f
+rls|operation_locks|activa=t|forzada=f
+rls|palette_colors|activa=t|forzada=f
+rls|pattern_reports|activa=t|forzada=f
+rls|pattern_versions|activa=t|forzada=f
+rls|patterns|activa=t|forzada=f
+rls|profiles|activa=t|forzada=f
+rls|project_notes|activa=t|forzada=f
+rls|project_progress|activa=t|forzada=f
+rls|projects|activa=t|forzada=f
+rls|rate_events|activa=t|forzada=f
+rls|reauth_intents|activa=t|forzada=f
+rls|uploads|activa=t|forzada=f
+rls|user_yarns|activa=t|forzada=f
+rls|yarn_weights|activa=t|forzada=f
+tabla|ai_jobs|anon|MAINTAIN,SELECT
+tabla|ai_jobs|authenticated|MAINTAIN,SELECT
+tabla|fibers|anon|MAINTAIN,SELECT
+tabla|fibers|authenticated|MAINTAIN,SELECT
+tabla|palette_colors|anon|MAINTAIN,SELECT
+tabla|palette_colors|authenticated|MAINTAIN,SELECT
+tabla|pattern_versions|anon|MAINTAIN,SELECT
+tabla|pattern_versions|authenticated|MAINTAIN,SELECT
+tabla|patterns|anon|DELETE,MAINTAIN
+tabla|patterns|authenticated|DELETE,MAINTAIN,SELECT
+tabla|profiles|anon|MAINTAIN,SELECT
+tabla|profiles|authenticated|MAINTAIN,SELECT
+tabla|project_notes|anon|DELETE,INSERT,MAINTAIN,SELECT
+tabla|project_notes|authenticated|DELETE,INSERT,MAINTAIN,SELECT
+tabla|project_progress|anon|DELETE,MAINTAIN,SELECT
+tabla|project_progress|authenticated|DELETE,MAINTAIN,SELECT
+tabla|projects|anon|DELETE,MAINTAIN,SELECT
+tabla|projects|authenticated|DELETE,MAINTAIN,SELECT
+tabla|uploads|anon|MAINTAIN,SELECT
+tabla|uploads|authenticated|MAINTAIN,SELECT
+tabla|user_yarns|anon|DELETE,INSERT,MAINTAIN,SELECT
+tabla|user_yarns|authenticated|DELETE,INSERT,MAINTAIN,SELECT
+tabla|yarn_weights|anon|MAINTAIN,SELECT
+tabla|yarn_weights|authenticated|MAINTAIN,SELECT
+trigger|auth.users|on_auth_user_created|O|handle_new_user
+trigger|public.pattern_reports|pattern_reports_on_close|O|pattern_reports_on_close
+trigger|public.pattern_reports|pattern_reports_quota|O|pattern_reports_quota
+trigger|public.pattern_reports|pattern_reports_snapshot|O|pattern_reports_snapshot
+trigger|public.pattern_versions|pattern_versions_immutable|O|pattern_versions_immutable
+trigger|public.pattern_versions|pattern_versions_quota|O|pattern_versions_quota
+trigger|public.patterns|patterns_guard_origin|O|patterns_guard_origin
+trigger|public.patterns|patterns_quota|O|patterns_quota
+trigger|public.patterns|patterns_updated_at|O|set_updated_at
+trigger|public.profiles|profiles_updated_at|O|set_updated_at
+trigger|public.project_notes|project_notes_quota|O|project_notes_quota
+trigger|public.project_progress|project_progress_updated_at|O|set_updated_at
+trigger|public.projects|projects_check_pattern|O|projects_check_pattern
+trigger|public.projects|projects_quota|O|projects_quota
+trigger|public.projects|projects_updated_at|O|set_updated_at
+trigger|public.uploads|uploads_log_stored|O|uploads_log_stored
+trigger|public.uploads|uploads_quota|O|uploads_quota
+trigger|public.user_yarns|user_yarns_quota|O|user_yarns_quota

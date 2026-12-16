@@ -154,10 +154,10 @@ Revisión de `revisor-seguridad` sobre la rama `fase-2/cierre`. Sin hallazgos cr
 
 **Pendientes de ALTO-1 (aceptados, no cumplidos).** Si se quisiera cerrar el riesgo, esto es lo que falta; marcar al cumplirlo:
 
-- [ ] Authentication > Emails: avisos "Password changed", "Identity linked" e "Identity unlinked" activados.
+- [ ] Authentication > Emails: avisos "Password changed", "Identity linked" e "Identity unlinked" activados. Plantillas en español listas en `supabase/templates` y en `config.toml` (2026-12-16); falta activarlas y pegarlas en el panel del proyecto real.
 - [ ] Authentication > Sessions: tiempo máximo de sesión y de inactividad configurados (F2-M7).
 - [ ] Prueba M3 en la base real: registrar con correo y contraseña X una dirección sin confirmar, entrar con Google con el mismo correo, e intentar entrar con ese correo y X. X no debe servir.
-- [ ] Comprobar `amr` con `method: "oauth"`, `session_id` nuevo en la vuelta de OAuth y que eliminar una cuenta con contraseña y Google vinculado con solo Google sea rechazado (ver "Comprobar OAuth en la base real").
+- [ ] Comprobar `amr` con `method: "oauth"` (**confirmado en la base real el 2026-12-16**: `auth.mfa_amr_claims` registra `oauth`), `session_id` nuevo en la vuelta de OAuth y que eliminar una cuenta con contraseña y Google vinculado con solo Google sea rechazado (ver "Comprobar OAuth en la base real").
 - [ ] Texto de `/privacidad` con Google: revisión legal.
 
 ### Pendientes consolidados al cierre de la fase 2 (T15)
@@ -203,9 +203,9 @@ Revisión de `revisor-seguridad`. Sin hallazgos críticos ni altos; `pnpm audit`
 
 - [ ] Avisos por correo de identidad vinculada y desvinculada (y contraseña cambiada).
 - [ ] Prueba M3. Decidir dónde se hace: no se crean cuentas de prueba en el proyecto real.
-- [ ] Verificar la purga programada (`cron.job`, `loopitalab-purga-diaria`).
-- [ ] Comprobaciones en la base real: `session_id`, `amr` y token tras el bloqueo.
-- [ ] Repetir `10_rls_check.sql` en el proyecto real sin dejar datos (transacción con rollback o una rama).
+- [x] Verificar la purga programada (`cron.job`, `loopitalab-purga-diaria`): activa, `17 4 * * *`, última corrida del 2026-12-15 con estado `succeeded` (verificado el 2026-12-16).
+- [ ] Comprobaciones en la base real: `session_id`, `amr` y token tras el bloqueo. Hecho el 2026-12-16, solo con lecturas agregadas: el método de `amr` se llama `oauth`; cada sesión tiene su fila en `auth.mfa_amr_claims`; en sesiones ya refrescadas la hora del ingreso no cambió (`updated_at = created_at`); las cuentas creadas solo con Google dan `user_has_password = false` (N2). Falta, porque exige una cuenta de prueba: que un token emitido antes del bloqueo deje de servir y que el JWT traiga `session_id` (si no lo trae, la re-autenticación falla cerrada). Se hace en la prueba manual de la beta.
+- [x] Repetir `10_rls_check.sql` en el proyecto real sin dejar datos. **Reemplazado** (2026-12-16) por una comparación más útil: `10_rls_check.sql` supone una base vacía (cuenta perfiles exactos) y una rama de Supabase se arma desde las migraciones, así que no detectaría cambios hechos a mano. `supabase/checks/20_estado_seguridad.sql` lee del proyecto real RLS, permisos de tabla y columna, políticas, funciones (security definer, search_path, hash del cuerpo, quién las ejecuta), triggers, CHECK y el bucket; su salida queda en `20_estado_seguridad.esperado.txt` y la CI exige que las migraciones produzcan exactamente lo mismo (Postgres 17, como el proyecto real). Así `10_rls_check.sql` prueba el comportamiento sobre las migraciones y la comparación prueba que producción es igual a ellas. Al armarla apareció una diferencia: al aplicar `20261211044614_display_name_sin_controles.sql` con el MCP, la herramienta convirtió los escapes `\uXXXX` del BMP en caracteres reales. El comportamiento era el mismo, pero el texto no; se rehízo la función y el CHECK desde SQL con la clase armada con `chr(92)`, y ahora el cuerpo coincide byte a byte con el archivo. **Regla:** al aplicar migraciones con escapes `\u` por el MCP, comprobar el hash con esta consulta.
 - [x] Política de logs del Worker: sin cuerpos ni query strings, con la retención declarada (2026-12-11, rama `p3/endurecimiento`). Registros de invocación apagados (`invocationLogs: false`), porque no se pudo confirmar qué cabeceras guardan; `redactQueryString` activo; retención de Workers Logs en Workers Paid: 7 días, declarada en `/privacidad`. Quedan dos fuentes: los `console.*` de la aplicación (nombres de operación, `error.code` y `error.message` de Supabase, sin cuerpos, correos, tokens ni identificadores de usuaria, revisado por `revisor-seguridad` el 2026-12-11) y los errores no capturados que Next o vinext escriben con su stack, cuyo contenido no controla la aplicación (por eso `/privacidad` habla de "detalles técnicos de la solicitud"). Pendiente: confirmar en el panel de Cloudflare, después del despliegue, que los registros de invocación quedaron apagados; y, opcional, registrar solo `error.code` donde hoy va `error.message`. Ver `apps/web/cloudflare.config.ts`.
 
 ## Riesgos aceptados
@@ -387,11 +387,21 @@ Revisión de `revisor-seguridad` sobre la rama `fase-4/grupo-e` (grupos A a D). 
   - `session.ts` ya no la lee.
   - `10_rls_check.sql` comprueba la lista exacta de columnas y que actualizar `terminology` falla.
 - [x] **Migración `20261116225434_quitar_update_terminology.sql` aplicada en el proyecto real (2026-11-16; verificada la lista de columnas con UPDATE)** (la de `pattern_dialect` ya lo está). Después del despliegue, otra migración borra la columna (decisión 5, paso b).
-- [ ] **`10_rls_check.sql` repetido en el proyecto real**, sin dejar datos y con la aserción de T20-I1.
+- [x] **`10_rls_check.sql` repetido en el proyecto real**: reemplazado por la comparación `20_estado_seguridad` (ver "Falta antes de la beta"), que incluye la lista de columnas con UPDATE de T20-I1.
 - [ ] **Revisión legal** de `/privacidad` y `/terminos`, con `pendingText` (T20-B7): Ley 19.628, Ley 21.719 desde el 2026-12-01 y RGPD si hay usuarias en la UE. Pendiente de revisión legal: no lo puedo confirmar.
 - [ ] Lo que sigue abierto de las fases 2 y 3 ("Falta antes de la beta" de T17 y ALTO-1 de T15).
 - [x] **T20-I4** (T10b, 2026-12-11): `parseDisplayName` rechaza `\p{Cc}`, `\p{Cf}` (salvo ZWNJ y ZWJ), `\p{Zl}` y `\p{Zp}` en el perfil y en el registro; CHECK `profiles_display_name_sin_controles` y `handle_new_user` que sanea, con la clase SQL generada desde `FORBIDDEN_RANGES` y pruebas de paridad (migración `20261211044614_display_name_sin_controles.sql`, casos en `10_rls_check.sql`). `strip_display_controls` sin `execute` para `anon` y `authenticated`. Costo aceptado: se pierden las banderas de subdivisión (etiquetas U+E0020–E007F).
-- [ ] **T20-I6**: `minimumReleaseAge` y Dependabot.
+- [x] **T20-I6** (2026-12-16): `minimumReleaseAge: 4320` (3 días) en `pnpm-workspace.yaml` y `.github/dependabot.yml` (npm y GitHub Actions, semanal, agrupado, `cooldown` de 3 días).
 - [x] Antes de la fase 5 o la 7: T20-A1, T20-M1 y T20-I4 corregidos.
 
 Los informativos T20-I2 (repetir el check en el proyecto real, ya incluido arriba), T20-I3 (documentar TOCTOU en `validate.ts`) y T20-I5 (prueba inestable de `viewer-3d`, relacionada con BUG-QA4-5, corregido en `ffe3ba3`) no se verificaron uno por uno en este cierre.
+
+## Avisos del asesor de Supabase revisados (2026-12-16)
+
+- **RLS sin políticas** en `operation_locks`, `rate_events` y `reauth_intents`: intencional. Solo las usa el servidor (funciones sin `execute` para `anon` ni `authenticated`); sin políticas, la API no las lee ni las escribe.
+- **Funciones security definer ejecutables por `anon` o `authenticated`**: intencional en las cinco.
+  - `get_shared_pattern` y `list_public_patterns` devuelven solo diseños `unlisted` o `public`. Hoy nadie puede publicar: `authenticated` no tiene permiso sobre la columna `visibility` (T15-M2). El CHECK `patterns_shared_without_private_notes` impide compartir un diseño con notas privadas de lana.
+  - `pattern_is_reportable` y `pattern_is_usable` devuelven solo un booleano y las usan las políticas.
+  - `snapshot_pattern` exige `owner_id = auth.uid()` y tiene tope de 200 versiones.
+- **Protección contra contraseñas filtradas** (HaveIBeenPwned) apagada: requiere plan Pro. Riesgo aceptado junto con ALTO-1; revisar al pasar a Pro.
+- **Permisos de tabla amplios para `anon` y `authenticated`** (por ejemplo DELETE sobre `patterns` para `anon`, y `MAINTAIN` de Postgres 17): son los permisos por defecto de Supabase; RLS los neutraliza (no hay políticas para `anon` en esas tablas) y la API no expone `MAINTAIN`. Quedan fijados en `20_estado_seguridad.esperado.txt`: cualquier cambio se nota en la CI.
