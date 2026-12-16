@@ -76,10 +76,10 @@ funcion|pattern_reports_quota()|definer=f|config=search_path=""|cuerpo=ae11c7d07
 funcion|pattern_reports_snapshot()|definer=t|config=search_path=""|cuerpo=21095393db2a9c158baf7cc9a34fda93|anon=f|authenticated=f
 funcion|pattern_versions_immutable()|definer=f|config=search_path=""|cuerpo=aa5f5c136def5a517d27e341a4354050|anon=f|authenticated=f
 funcion|pattern_versions_quota()|definer=f|config=search_path=""|cuerpo=ea92b23a651736ae638b34135dba7c6c|anon=f|authenticated=f
-funcion|patterns_guard_origin()|definer=f|config=search_path=""|cuerpo=802b2b4498b6711c14b34347075abb3a|anon=f|authenticated=f
+funcion|patterns_guard_origin()|definer=f|config=search_path=""|cuerpo=ea5f2cd15dfb8cbaf2258a7608f17bb5|anon=f|authenticated=f
 funcion|patterns_quota()|definer=f|config=search_path=""|cuerpo=57e01728595495e930598af7da476f3e|anon=f|authenticated=f
 funcion|pin_current_version(p_pattern_id uuid, p_document jsonb)|definer=t|config=search_path=""|cuerpo=b52c39df4d20d48e9096380dbb09bf99|anon=f|authenticated=f
-funcion|project_notes_quota()|definer=f|config=search_path=""|cuerpo=fa0ab6ccaa71faa7b48034e5da478bdf|anon=f|authenticated=f
+funcion|project_notes_quota()|definer=f|config=search_path=""|cuerpo=2285f41034dccc4592ee79db72f09749|anon=f|authenticated=f
 funcion|projects_check_pattern()|definer=f|config=search_path=""|cuerpo=dba224f9667aa58a5cd05b4d3abc89c1|anon=f|authenticated=f
 funcion|projects_quota()|definer=f|config=search_path=""|cuerpo=b91fbd5d8ab0bd0006af1f8a1ef7129e|anon=f|authenticated=f
 funcion|purge_expired_data()|definer=t|config=search_path=""|cuerpo=3031d0f3c0b79aaf504d3c9448bed329|anon=f|authenticated=f

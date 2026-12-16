@@ -48,10 +48,11 @@ lineas(l) as (
                 array_to_string(roles, ','), coalesce(qual, '-'), coalesce(with_check, '-'))
   from pg_policies where schemaname in ('public', 'storage')
   union all
-  -- Funciones: security definer, search_path, hash del cuerpo y quién puede ejecutarlas.
+  -- Funciones: security definer, search_path, hash del cuerpo y quién puede ejecutarlas. El hash ignora las líneas
+  -- que son solo un comentario `--`: algunas funciones se aplicaron en el proyecto real sin ellos.
   select format('funcion|%s(%s)|definer=%s|config=%s|cuerpo=%s|anon=%s|authenticated=%s',
                 p.proname, pg_get_function_identity_arguments(p.oid), p.prosecdef,
-                coalesce(array_to_string(p.proconfig, ','), '-'), md5(p.prosrc),
+                coalesce(array_to_string(p.proconfig, ','), '-'), md5(regexp_replace(p.prosrc, '\n[ \t]*--[^\n]*', '', 'g')),
                 has_function_privilege('anon', p.oid, 'execute'), has_function_privilege('authenticated', p.oid, 'execute'))
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
