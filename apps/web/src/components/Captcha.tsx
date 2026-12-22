@@ -29,7 +29,7 @@ export function Captcha() {
 
   if (!TURNSTILE_SITE_KEY) return null;
   return (
-    <div className="grid gap-1.5" role="group" aria-labelledby="captcha-label">
+    <div data-captcha className="grid gap-1.5" role="group" aria-labelledby="captcha-label">
       <span id="captcha-label" className="font-bold">
         Verificación de seguridad
       </span>

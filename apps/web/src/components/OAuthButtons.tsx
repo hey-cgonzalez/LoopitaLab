@@ -44,7 +44,7 @@ export function OAuthButtons({ next = "/", children }: { next?: string; children
   }
 
   return (
-    <div className="mb-6 grid gap-3">
+    <div data-oauth className="mb-6 grid gap-3">
       <FormMessage message={error} tone="error" />
       {providers.map((p) => (
         <button key={p} type="button" onClick={() => onClick(p)} disabled={busy !== undefined} aria-disabled={busy !== undefined} className={oauthButtonClass}>

@@ -95,3 +95,45 @@ body:has([data-studio]) > [data-site-footer] {
     scroll-behavior: auto !important;
   }
 }
+
+/* Páginas de acceso (AuthShell): se compactan según el alto de la ventana para que "Ingresar" quepa sin desplazar.
+   No se usa `overflow: hidden`: con zoom, errores largos o ventanas muy bajas la página desplaza y nada queda
+   inalcanzable (WCAG 1.4.4 y 1.4.10). Los campos y botones conservan al menos 44 px de alto. */
+@media (max-height: 860px) {
+  [data-acceso] {
+    .acceso-franja { height: 2.5rem; }
+    .acceso-principal { padding-block: 1rem; }
+    .acceso-contenido { padding-block: 0.5rem; }
+    .acceso-contenido > h1 { font-size: clamp(1.625rem, 7.4vw, 2.25rem); }
+    .acceso-intro { margin-top: 0.375rem; }
+    .acceso-formulario { margin-top: 1rem; }
+    .acceso-formulario form { gap: 0.875rem; }
+    [data-oauth] { margin-bottom: 0.875rem; }
+    input:not([type="checkbox"]) { padding-block: 0.5rem; }
+    button[type="submit"] { padding-block: 0.5rem; }
+    [role="alert"], [role="status"] { padding-block: 0.5rem; line-height: 1.35; }
+    /* La etiqueta y la ayuda de la verificación siguen disponibles para lectores de pantalla. */
+    [data-captcha] > :is(span, p) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+}
+@media (max-height: 700px) {
+  [data-acceso] {
+    .acceso-franja { height: 1.25rem; }
+    .acceso-principal { padding-block: 0.625rem; }
+    .acceso-contenido { padding-block: 0.25rem; }
+    .acceso-contenido > h1 { font-size: clamp(1.5rem, 7vw, 1.875rem); line-height: 1.15; }
+    .acceso-intro { margin-top: 0.125rem; font-size: 1rem; line-height: 1.35; }
+    .acceso-formulario { margin-top: 0.625rem; }
+    .acceso-formulario form { gap: 0.625rem; }
+    .acceso-formulario form > div { row-gap: 0.125rem; }
+    [data-oauth] { gap: 0.5rem; margin-bottom: 0.375rem; }
+    [data-oauth] > button { padding-block: 0.4375rem; }
+  }
+}
