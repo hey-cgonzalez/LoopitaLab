@@ -26,8 +26,9 @@ enable_confirmations = true
 # Cambiar la contraseña con una sesión antigua exige volver a autenticarse.
 secure_password_change = true
 
-# CAPTCHA en registro, ingreso y recuperación (M5, segunda capa). Desactivado hasta abrir el registro.
-# Para activarlo:
+# CAPTCHA en registro, ingreso y recuperación (M5, segunda capa). Activo en el proyecto real desde el 2026-12-22;
+# aquí sigue apagado porque la Supabase local y la CI no tienen la clave secreta.
+# Pasos para activarlo:
 #   1. Crear un widget de Cloudflare Turnstile para el dominio del sitio.
 #   2. Guardar la clave secreta como SUPABASE_AUTH_CAPTCHA_SECRET (en local, en supabase/.env;
 #      en el proyecto remoto, en Authentication > Attack Protection > CAPTCHA del panel).
