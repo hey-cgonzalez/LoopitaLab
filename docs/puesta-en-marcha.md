@@ -46,7 +46,7 @@ Deja la configuración igual a `supabase/config.toml`:
 - **Authentication > Sign In / Providers > Email**: confirmación de correo activada y "Secure password change" activado.
 - **Authentication > Policies (o Passwords)**: largo mínimo 8 y requisito de letras y números.
 
-Con la CLI también puedes aplicarla con `npx supabase config push`.
+No uses `npx supabase config push`: `config.toml` tiene `site_url` en localhost y la subiría al proyecto real.
 
 El correo que trae Supabase por defecto tiene un límite bajo de envíos por hora. Para la beta conviene configurar un SMTP propio (Authentication > Emails > SMTP Settings).
 
