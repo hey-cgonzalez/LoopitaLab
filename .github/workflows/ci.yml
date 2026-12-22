@@ -201,7 +201,15 @@ jobs:
           if-no-files-found: ignore
 
   e2e-sesion:
-    name: E2E con sesión (Supabase local)
+    name: ${{ matrix.nombre }}
+    # Dos servidores: `next start` y el build de producción de vinext sobre workerd, el motor de Cloudflare que atiende a
+    # las usuarias (docs/despliegue-publico.md, Riesgos). El de workerd suma las pruebas sin sesión de acceso y CSP.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: "E2E con sesión (Supabase local)", servidor: next, extra: "" }
+          - { nombre: "E2E con sesión sobre workerd", servidor: vinext, extra: "--project=escritorio acceso-alto csp sesion" }
     runs-on: ubuntu-26.04
     # Medido en local (Mac): ~4 min con las imágenes ya descargadas. En GitHub se estima 10 a 14 min: descargar las
     # imágenes de Supabase (~2 a 4 min), supabase start (~1 min), install, Chromium, next build (~2 min) y las pruebas.
@@ -211,6 +219,7 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       E2E_SUPABASE: "1"
+      E2E_SERVER: ${{ matrix.servidor }}
       # Misma guardia de latencia que el job "E2E (estudio)" (row-to-paint de "Tejiendo", CA3-P3).
       E2E_LATENCY_BUDGET_MS: "160"
       # Ajustes de Auth SOLO para esta Supabase local (la CLI lee SUPABASE_<SECCIÓN>_<CLAVE> por encima de
@@ -272,12 +281,12 @@ jobs:
       - name: Pruebas E2E con sesión
         # playwright.config.ts levanta next build + next start en localhost:3200 apuntando a la Supabase local; el proyecto
         # sesion-preparar crea las cuentas y sesion-limpiar las borra.
-        run: pnpm --filter @loopitalab/web e2e --project=sesion
+        run: pnpm --filter @loopitalab/web e2e --project=sesion ${{ matrix.extra }}
       - name: Reporte y trazas de Playwright
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-sesion-${{ github.run_attempt }}
+          name: playwright-sesion-${{ matrix.servidor }}-${{ github.run_attempt }}
           path: |
             apps/web/playwright-report/
             apps/web/test-results/
