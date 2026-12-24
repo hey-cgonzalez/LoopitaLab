@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BetaBadge } from "./BetaBadge";
 import { SessionPrune } from "./SessionPrune";
 import { SignOutForm } from "./SignOutForm";
 
@@ -13,9 +14,12 @@ export function AppHeader({ name, ownerId, wide = false }: { name: string; /** `
     {ownerId ? <SessionPrune ownerId={ownerId} /> : null}
     <header data-app-header className="z-20 shrink-0 border-b-2 border-linea bg-superficie sm:sticky sm:top-0">
       <div className={`mx-auto flex flex-wrap items-center gap-x-6 gap-y-1 py-2 ${wide ? "px-3 sm:px-4" : "max-w-6xl px-4 sm:px-6"}`}>
-        <Link href="/proyectos" className="py-1 font-display text-xl font-bold tracking-tight">
-          LoopitaLab
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link href="/proyectos" className="py-1 font-display text-xl font-bold tracking-tight">
+            LoopitaLab
+          </Link>
+          <BetaBadge />
+        </div>
         <nav aria-label="Principal" className="order-last flex w-full flex-wrap gap-x-5 sm:order-none sm:w-auto">
           <Link href="/proyectos" className="py-1 underline-offset-4 hover:underline">
             Proyectos

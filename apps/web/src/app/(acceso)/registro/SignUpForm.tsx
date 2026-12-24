@@ -15,6 +15,9 @@ export function SignUpForm() {
   if (state.ok) return <FormMessage message={state.ok} tone="ok" />;
   return (
     <>
+    <p role="note" data-testid="beta-notice" className="mb-5 rounded-2xl border-2 border-mostaza bg-mostaza/20 px-4 py-3">
+      <strong>Estás entrando a una beta.</strong> Puede tener errores y cambiar. Los términos y la política de privacidad aún son borradores.
+    </p>
     <OAuthButtons next="/">
       <p className="text-sm text-tinta-suave">Con Google o Microsoft no necesitas confirmar tu correo ni crear una contraseña.</p>
     </OAuthButtons>

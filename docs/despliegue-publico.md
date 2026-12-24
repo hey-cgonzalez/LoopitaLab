@@ -4,7 +4,7 @@ Estado: **propuesto** (2026-11-11), **D1 cambiada el 2026-11-17** tras la prueba
 
 ## Objetivo
 
-Que `https://loopitalab.cl` sirva la aplicación real (cuentas, diseños, proyectos, lanas) con la seguridad mínima para una beta con tejedoras externas (T1b/T1c de la fase 3), con un costo fijo de USD 5 al mes (Workers Paid) y un límite de gasto que bloquea en vez de cobrar más. Hasta la revisión legal (P4), el sitio queda privado detrás de Cloudflare Access (D5).
+Que `https://loopitalab.cl` sirva la aplicación real (cuentas, diseños, proyectos, lanas) con la seguridad mínima para una beta con tejedoras externas (T1b/T1c de la fase 3), con un costo fijo de USD 5 al mes (Workers Paid) y un límite de gasto que bloquea en vez de cobrar más. Hasta el 2026-12-23 el sitio estuvo privado detrás de Cloudflare Access (D5). Ese día la usuaria decidió abrirlo como beta **antes** de cerrar la revisión legal (P4), con el aviso de beta a la vista (portada, acceso, registro, páginas legales y barra con sesión).
 
 ## Decisiones (aprobadas por la usuaria el 2026-11-11)
 
@@ -172,7 +172,8 @@ Preparado en el repositorio el 2026-11-17 (sin desplegar, sin tocar el DNS ni ca
 2. Latencia CA-P6 en el equipo de referencia contra el sitio real (`/dev` está cerrado: se mide con `next build && next start` local, como documenta `apps/web/e2e/README.md`).
 3. Lighthouse (rendimiento, accesibilidad, buenas prácticas) sobre `/`, `/ingresar` y el estudio con sesión.
 4. Antes de la apertura, cerrar la lista "Falta antes de la beta" de `docs/seguridad.md`: avisos por correo de identidad vinculada y desvinculada; prueba M3 (decidir dónde: no se crean cuentas de prueba en el proyecto real); purga programada verificada; comprobaciones en la base real; `10_rls_check.sql` repetido sin dejar datos; y la **política de logs del Worker** (sin cuerpos ni query strings, retención declarada).
-5. Apertura: **quitar Cloudflare Access** (D5) solo con P4 cerrada y la regla de límite de peticiones activa (P1b.7); repetir `scripts/verificar-produccion.sh` sin credencial. Anunciar la beta a las tejedoras con la hoja de validación (`docs/validacion-tejedoras.md`). Registro abierto pero protegido por CAPTCHA y cuotas; si hay abuso, se cierra el registro desde Supabase (Auth > "Allow new users to sign up").
+   - **Riesgo aceptado por la usuaria (2026-12-23):** el sitio se abre con P4 pendiente; `/privacidad` y `/terminos` siguen con marcadores sin completar y lo dicen en su franja. Completarlos sigue siendo lo primero por cerrar.
+5. Apertura (plan original): **quitar Cloudflare Access** (D5) solo con P4 cerrada y la regla de límite de peticiones activa (P1b.7); repetir `scripts/verificar-produccion.sh` sin credencial. Anunciar la beta a las tejedoras con la hoja de validación (`docs/validacion-tejedoras.md`). Registro abierto pero protegido por CAPTCHA y cuotas; si hay abuso, se cierra el registro desde Supabase (Auth > "Allow new users to sign up").
 
 ## Costos
 
