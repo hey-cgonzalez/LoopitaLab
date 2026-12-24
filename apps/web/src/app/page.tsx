@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BetaBadge } from "@/components/BetaBadge";
 import { KnitFabric } from "@/components/KnitFabric";
 import { createClient } from "@/lib/supabase/server";
 
@@ -10,15 +11,18 @@ export default async function Home() {
 
   return (
     <div className="flex flex-1 flex-col">
+      <p role="note" data-testid="beta-notice" className="bg-mostaza px-6 py-2.5 text-center text-marino">
+        <strong>Versión beta.</strong> LoopitaLab está en pruebas: puede tener errores y cambiar. Exporta tus diseños importantes y
+        cuéntanos qué falla en{" "}
+        <a href="mailto:contacto@loopitalab.cl" className="font-bold underline underline-offset-4">contacto@loopitalab.cl</a>.
+      </p>
       <section className="relative isolate flex flex-1 flex-col overflow-hidden bg-marino text-white">
         <KnitFabric rows={34} cols={48} className="absolute inset-0 -z-10 h-full w-full" />
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 py-5 lg:py-6">
           <div className="flex items-center justify-between gap-4">
             <span className="flex items-center gap-2.5">
               <span className="font-display text-2xl font-bold tracking-tight">LoopitaLab</span>
-              <span className="rounded-full border-2 border-mostaza px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-mostaza" data-testid="beta-badge">
-                Beta
-              </span>
+              <BetaBadge />
             </span>
             <Link href={user ? "/proyectos" : "/ingresar"} className="rounded-full bg-white/10 px-4 py-2 font-bold backdrop-blur hover:bg-white/20">
               {user ? "Mis proyectos" : "Ingresar"}

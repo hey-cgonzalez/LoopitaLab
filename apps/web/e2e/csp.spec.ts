@@ -55,9 +55,19 @@ test("robots.txt y sitemap.xml: solo las rutas públicas", async ({ request }) =
   expect(locs).toEqual(["/", "/privacidad", "/terminos"]);
 });
 
+test("beta a la vista en el acceso, el registro y las páginas legales", async ({ page }) => {
+  for (const ruta of ["/ingresar", "/registro", "/recuperar", "/privacidad", "/terminos"]) {
+    await page.goto(ruta);
+    await expect(page.getByTestId("beta-badge"), ruta).toBeVisible();
+  }
+  await page.goto("/registro");
+  await expect(page.getByTestId("beta-notice")).toContainText("Estás entrando a una beta");
+});
+
 test("portada: marca de beta, aviso de prototipo y metadatos Open Graph", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("beta-badge")).toHaveText("Beta");
+  await expect(page.getByTestId("beta-notice")).toContainText("Versión beta");
   await expect(page.getByTestId("beta-note")).toContainText("teje siempre una muestra");
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", "LoopitaLab");
   await expect(page.locator('meta[property="og:locale"]')).toHaveAttribute("content", "es_CL");
