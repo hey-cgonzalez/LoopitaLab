@@ -22,7 +22,7 @@ export default async function Home() {
           <div className="flex items-center justify-between gap-4">
             <span className="flex items-center gap-2.5">
               <span className="font-display text-2xl font-bold tracking-tight">LoopitaLab</span>
-              <BetaBadge dark />
+              <BetaBadge />
             </span>
             <Link href={user ? "/proyectos" : "/ingresar"} className="rounded-full bg-white/10 px-4 py-2 font-bold backdrop-blur hover:bg-white/20">
               {user ? "Mis proyectos" : "Ingresar"}
